@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.1 — 2026-12-03
+
+- Marked the addon compatible with Retail 12.1.7, so it no longer appears as out of date there.
+
+Features, books, collections, bookmarks, reading progress, settings, and unsaved editor drafts are unchanged. No saved-data reset is required. One shared package includes every supported client manifest.
+
 ## 2.7.0 — 2026-11-17
 
 - Added **Keep Line Breaks** to the book menu. Right-click a book and choose it for poems, lists, or notes where every line ending matters; the book then shows each line exactly as written. Choose it again to return to flowing paragraphs.
