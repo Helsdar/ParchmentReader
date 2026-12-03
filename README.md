@@ -63,7 +63,7 @@ resizable window.
 
 ## Supported clients
 
-- World of Warcraft Retail, including 12.1.5
+- World of Warcraft Retail, including 12.1.7
 - Mists of Pandaria Classic
 - Burning Crusade Classic Anniversary
 - Classic Era, Hardcore, and Season of Discovery
@@ -92,12 +92,11 @@ client checks for this bounded change were waived by the owner.
 
 ## Downloads
 
-The latest published release, **2.7.0**, adds **Keep Line Breaks** to the book
-menu, so poems, lists, and notes can show every line exactly as written, while
-other books keep joining hard-wrapped prose into paragraphs. New Quick Notes keep
-their line breaks automatically. It builds on 2.6.0, which added the **Recently
-added** sort order. WoW Forever uses the same CurseForge and Wago download as
-every other client. Existing
+The latest published release, **2.7.1**, marks the addon compatible with Retail
+12.1.7. It builds on 2.7.0, which added **Keep Line Breaks** to the book menu,
+so poems, lists, and notes can show every line exactly as written, while other
+books keep joining hard-wrapped prose into paragraphs. WoW Forever uses the same
+CurseForge and Wago download as every other client. Existing
 books, collections, bookmarks, reading progress, settings, and unsaved editor
 drafts are preserved. All supported clients remain in the shared package.
 
@@ -236,6 +235,10 @@ Recently added only reads existing creation dates; no saved-data reset is requir
 Version 2.7.0 preserves books, collections, bookmarks, reading progress,
 settings, and unsaved editor drafts. Existing books keep their current layout
 until you choose Keep Line Breaks; no saved-data reset is required.
+
+Version 2.7.1 changes only Retail compatibility metadata. It preserves books,
+collections, bookmarks, reading progress, settings, and unsaved editor drafts;
+no saved-data reset is required.
 
 ## License
 
