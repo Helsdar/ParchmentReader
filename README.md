@@ -12,10 +12,12 @@ resizable window.
   in Settings > General > Maintenance.
 - Switch between Library, Favorites, and the 20 most recently opened books.
 - Sort Library and Favorites by title, by most recently modified, or by most recently added.
-- Search titles and collections by default, or enable the compact **Aa** scope
+- Search titles and collections by default, or open the sliders menu and enable **Include book text**
   to find a complete phrase in book content within the active collection.
 - Open a content result with Enter or a click, highlight the matching phrase,
   move between occurrences, and return without replacing saved reading progress.
+- Use **Find in this book** from the title-bar magnifying glass in Normal or
+  Compact, with a footer search field, match count, and previous/next arrows.
 - Read continuously with automatic position saving.
 - Group books into collections.
 - Keep the line breaks of poems, lists, and notes per book with **Keep Line Breaks**
@@ -92,13 +94,14 @@ client checks for this bounded change were waived by the owner.
 
 ## Downloads
 
-The latest published release, **2.7.1**, marks the addon compatible with Retail
-12.1.7. It builds on 2.7.0, which added **Keep Line Breaks** to the book menu,
-so poems, lists, and notes can show every line exactly as written, while other
-books keep joining hard-wrapped prose into paragraphs. WoW Forever uses the same
-CurseForge and Wago download as every other client. Existing
-books, collections, bookmarks, reading progress, settings, and unsaved editor
-drafts are preserved. All supported clients remain in the shared package.
+**Parchment Reader 2.8.0** adds **Find in this book** to Normal and Compact.
+Click the magnifying glass in the title bar to search without leaving your
+current book. For searches across books, choose **Include book text** from
+the sliders menu in the library.
+
+One download covers all supported clients, including WoW Forever. Updating
+preserves your books, collections, bookmarks, reading progress, settings,
+and unsaved editor drafts.
 
 - [CurseForge](https://www.curseforge.com/wow/addons/parchment-reader)
 - [Wago Addons](https://addons.wago.io/addons/parchment-reader)
@@ -146,8 +149,12 @@ manifest.
 - Open Quick Note and use **Resume** to continue its last saved note. Assign
   **Resume Last Quick Note** in Controls or WoW Key Bindings for direct access.
   Resume becomes available after your first Quick Note save in this version.
-- Use the search field for title and collection terms. Toggle **Aa** for content
-  phrases, then press Enter to open the first result or click another result.
+- Use the library search field for titles and collections. Open the sliders
+  and choose **Include book text** to search for phrases across books.
+  Press Enter to open the first result or click another result.
+- In Normal or Compact, click the magnifying glass in the title bar to search
+  the open book. Type a phrase in the centered footer field and press Enter
+  or click the magnifying glass inside the field.
 - Use the contextual footer arrows to move between content matches and **×** to
   return to the ordinary saved reading position.
 - Click the book page before using keyboard navigation; click outside it or
@@ -239,6 +246,10 @@ until you choose Keep Line Breaks; no saved-data reset is required.
 Version 2.7.1 changes only Retail compatibility metadata. It preserves books,
 collections, bookmarks, reading progress, settings, and unsaved editor drafts;
 no saved-data reset is required.
+
+Version 2.8.0 adds search inside the open book and revises library search controls.
+It preserves books, collections, bookmarks, reading progress, settings, and
+unsaved editor drafts. No saved-data reset is required.
 
 ## License
 

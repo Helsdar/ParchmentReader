@@ -164,6 +164,11 @@ jobs:
               ParchmentReader/Assets/Pencil.tga \
               ParchmentReader/Assets/Trash.tga \
               ParchmentReader/Assets/Sort.tga \
+              ParchmentReader/Assets/Search.tga \
+              ParchmentReader/Assets/SearchOptions.tga \
+              ParchmentReader/Assets/SearchPrevious.tga \
+              ParchmentReader/Assets/SearchNext.tga \
+              ParchmentReader/Assets/SearchClose.tga \
               ParchmentReader/Bindings.xml \
               ParchmentReader/LICENSE \
               ParchmentReader/ParchmentReader.toc \

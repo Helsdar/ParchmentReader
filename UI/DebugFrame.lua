@@ -155,7 +155,16 @@ function ParchmentReader:ShowDebugInfo()
     end
 
     self:UpdateDebugInfo()
-    ParchmentReaderDebugFrame:Show()
+    local frame = ParchmentReaderDebugFrame
+    local PRUI = self.PRUI
+    local settings = ParchmentReaderSettingsFrame
+
+
+    PRUI.SetAddonFrameLayer(frame, math.max(PRUI.ADDON_FRAME_LEVELS.DEBUG,
+        (settings and settings:IsShown() and settings:GetFrameLevel() or 0) + 20),
+        PRUI.ADDON_DEBUG_STRATA)
+    frame:Show()
+    frame:Raise()
 end
 
 function ParchmentReader:UpdateDebugInfo()

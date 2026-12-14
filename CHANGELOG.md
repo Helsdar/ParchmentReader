@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.8.0 — 2026-12-14
+
+- Added **Find in this book** in Normal and Compact. Click the title-bar magnifying glass, enter a phrase in the footer, and press Enter or click the field's magnifying glass. Use the arrows to move between highlighted matches and **×** to return to your saved reading position.
+- Library search now has a sliders menu with **Include book text**, replacing the **Aa** toggle. Search titles and collections as before, or include phrases from book content within your current library filters.
+- Made search matches easier to see in dark appearances and added a little space between the reading text and footer.
+- Fixed **Debug Info** opening behind Settings, including on repeated opens.
+
+Existing books, collections, bookmarks, reading progress, settings, and unsaved editor drafts are preserved. No saved-data reset is required. One shared package includes every supported client manifest.
+
 ## 2.7.1 — 2026-12-03
 
 - Marked the addon compatible with Retail 12.1.7, so it no longer appears as out of date there.
