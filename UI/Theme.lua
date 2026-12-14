@@ -46,6 +46,7 @@ local Theme = {
         footerHeight = 28,
         contentInsetX = 16,
         contentInsetY = 12,
+        contentFooterGap = 4,
         shadowSize = 6,
         minWidth = 460,
         minHeight = 320,
@@ -559,7 +560,7 @@ end
 
 function Theme:SearchMatchColor()
     if self.paletteName == "HallowsEnd" then return "|cFFA6BD78" end
-    return (self:IsLight() or self:IsHybrid()) and "|cFF8A240C" or "|cFFFFD36A"
+    return (self:IsLight() or self:IsHybrid()) and "|cFF8A240C" or "|cFFFFB52E"
 end
 
 
@@ -2004,13 +2005,15 @@ function PRUI.RefreshCheckbox(checkButton)
     checkButton.pruiCheck:SetShown(checked)
     PRUI.SetBorderColor(
         checkButton.pruiBox,
-        checked and Theme:Get("accent", "goldDim") or Theme:Get("border", "subtle"))
+        checked and Theme:Get("accent", "goldDim")
+            or checkButton.pruiUncheckedBorderColor or Theme:Get("border", "subtle"))
 end
 
 function PRUI.Checkbox(parent, text, options)
     options = options or {}
     local checkButton = CreateFrame("CheckButton", options.name, parent)
     checkButton:SetSize(options.width or 180, options.height or 22)
+    checkButton.pruiUncheckedBorderColor = options.uncheckedBorderColor
 
     local box = PRUI.Panel(checkButton, {color = Theme:Get("bg", "control")})
     box:SetSize(18, 18)

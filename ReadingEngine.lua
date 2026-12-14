@@ -8,6 +8,7 @@ local TEXT_POOL_SIZE = 32
 
 local CONTENT_PADDING_TOP = ParchmentReader.Theme.metrics.contentInsetY + 4
 local CONTENT_PADDING_BOTTOM = ParchmentReader.Theme.metrics.contentInsetY + 8
+    - ParchmentReader.Theme.metrics.contentFooterGap
 local VIRTUAL_BUFFER_VIEWPORTS = 0.25
 local RESIZE_DEBOUNCE_SECONDS = 0.12
 local SMOOTH_SCROLL_SPEED = 14
@@ -1154,7 +1155,7 @@ function ParchmentReader:JumpToContentSearchMatch(matchIndex)
     return true
 end
 
-function ParchmentReader:StartContentSearchNavigation(bookKey, phrase)
+function ParchmentReader:StartContentSearchNavigation(bookKey, phrase, source)
     local frame = ParchmentReaderFrame
     local layout = self.readerLayoutMetrics
     local normalizedPhrase = self:GetSearchPhrase(phrase)
@@ -1167,6 +1168,7 @@ function ParchmentReader:StartContentSearchNavigation(bookKey, phrase)
         return false
     end
 
+    source = source == "book" and "book" or "library"
     local matches = self:GetContentPhraseMatches(layout.content, normalizedPhrase)
     if #matches == 0 then
         self:EndContentSearchNavigation(true)
@@ -1178,6 +1180,7 @@ function ParchmentReader:StartContentSearchNavigation(bookKey, phrase)
         bookKey = bookKey,
         content = layout.content,
         phrase = normalizedPhrase,
+        source = source,
         matches = matches,
         activeIndex = 1,
         returnOffset = self:GetSavedReadingOffset(bookKey, layout.content) or 0,
@@ -1201,6 +1204,9 @@ function ParchmentReader:SyncContentSearchNavigationContext(
     includeContent, phrase)
     local navigation = self.readerSearchNavigation
     if not navigation then return false end
+
+
+    if navigation.source == "book" then return false end
 
     local normalizedPhrase = includeContent == true
         and self:GetSearchPhrase(phrase)
@@ -1274,6 +1280,8 @@ function ParchmentReader:UpdateReader(requestedReason)
     local frame = ParchmentReaderFrame
     if not frame or not frame.readerMeasureText then return end
 
+    if self.RefreshBookFindControls then self:RefreshBookFindControls() end
+
     local book = self.currentBook and self.books[self.currentBook]
     if not book then
         self:EndContentSearchNavigation(false)
@@ -1298,6 +1306,11 @@ function ParchmentReader:UpdateReader(requestedReason)
 
     local content = self:NormalizeLayoutText(
         book.content, self:GetBookLineBreakMode(self.currentBook))
+    if frame.bookFindBar and frame.bookFindBar.findOpen
+        and frame.bookFindBar.content ~= content
+    then
+        self:CloseBookFind(false)
+    end
     local searchNavigation = self.readerSearchNavigation
     if searchNavigation
         and (searchNavigation.bookKey ~= self.currentBook
