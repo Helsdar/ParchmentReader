@@ -219,6 +219,7 @@ function ParchmentReader:CreateSettingsFrame()
     local frame = PRUI.Window(UIParent, {
         name = "ParchmentReaderSettingsFrame",
         title = L["Parchment Reader Settings"],
+        glassBackgroundAlpha = 0.98,
     })
     frame:SetSize(644, 510)
     frame:SetPoint("CENTER")

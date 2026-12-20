@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.1 — 2026-12-20
+
+- **Find in this book** leaves the counter blank until you search. Hovering over the counter now explains **0** or shows the full count when space is tight.
+- The arrows for moving between matches now highlight without showing a tooltip over the text, both in the current book and in library search results.
+- If you submit an empty search, a hint appears above the field. It disappears after four seconds or as soon as you type, close Find or enter combat.
+- When combat starts, library search and bookmark rename release the keyboard. Your search and filters stay in place, and the reader saves the bookmark name as it would when you click away.
+- Reopening a long collection menu brings the selected collection into view.
+- In **Azeroth Glass**, less text shows through Settings and Keyboard Help, making both windows easier to read.
+
+Existing books, collections, bookmarks, reading progress, settings, and unsaved editor drafts are preserved. No saved-data reset is required. One shared package includes every supported client manifest.
+
 ## 2.8.0 — 2026-12-14
 
 - Added **Find in this book** in Normal and Compact. Click the title-bar magnifying glass, enter a phrase in the footer, and press Enter or click the field's magnifying glass. Use the arrows to move between highlighted matches and **×** to return to your saved reading position.

@@ -66,6 +66,7 @@ function ParchmentReader:CreateKeyboardHelpFrame()
     local frame = PRUI.Window(UIParent, {
         name = "ParchmentReaderKeyboardHelpFrame",
         title = L["Keyboard Help"],
+        glassBackgroundAlpha = 0.98,
     })
     frame:SetSize(430, 380)
     frame:SetPoint("CENTER")
