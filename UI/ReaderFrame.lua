@@ -704,11 +704,20 @@ local function NormalizeCollectionOffset(value, maximumOffset)
     return math.floor(Clamp(value, 0, maximumOffset))
 end
 
-local function RefreshCollectionPopover(popover)
+local function RefreshCollectionPopover(popover, revealSelection)
     popover.items = BuildCollectionItems()
     local itemCount = #popover.items
     local visibleCount = math.min(itemCount, COLLECTION_ROW_POOL_SIZE)
     local maximumOffset = math.max(0, itemCount - COLLECTION_ROW_POOL_SIZE)
+    if revealSelection then
+        popover.offset = 0
+        for index, item in ipairs(popover.items) do
+            if item.name and item.name == ParchmentReader.currentCollection then
+                popover.offset = math.max(0, index - visibleCount)
+                break
+            end
+        end
+    end
     popover.offset = NormalizeCollectionOffset(popover.offset, maximumOffset)
     popover:SetHeight(45 + visibleCount * COLLECTION_ROW_HEIGHT)
 
@@ -969,10 +978,9 @@ function ParchmentReader:ToggleCollectionPopover(anchor)
     end
 
     popover.owner = anchor
-    popover.offset = 0
     GameTooltip:Hide()
     anchor.pruiTooltipGeneration = (anchor.pruiTooltipGeneration or 0) + 1
-    RefreshCollectionPopover(popover)
+    RefreshCollectionPopover(popover, true)
     popover:ClearAllPoints()
 
     popover:SetPoint("TOPLEFT", frame.sidebarScroll, "TOPLEFT", 0, 0)
@@ -1434,6 +1442,13 @@ local function ConfigureFrameKeyboard(frame)
     frame:SetScript("OnEvent", function(readerFrame, event)
         if event == "PLAYER_REGEN_DISABLED" then
             readerFrame.readerInCombat = true
+            if readerFrame.searchBox then readerFrame.searchBox:ClearFocus() end
+            local bookmarkPopover = readerFrame.bookmarkPopover
+            if bookmarkPopover then
+                for _, row in ipairs(bookmarkPopover.rows) do
+                    if row.renaming then row.renameInput:ClearFocus() end
+                end
+            end
             ParchmentReader:RefreshBookFindControls()
             ParchmentReader:RefreshReaderTransparency()
             ParchmentReader:SetReaderKeyboardFocus(false)
@@ -3263,6 +3278,7 @@ function ParchmentReader:CloseBookFind(restorePosition)
     local frame = ParchmentReaderFrame
     local bar = frame and frame.bookFindBar
     if not bar then return end
+    bar:HideEmptyHint()
     bar.findOpen = false
     bar.bookKey, bar.bookContent, bar.content = nil, nil, nil
     bar:Hide()
@@ -3293,6 +3309,7 @@ function ParchmentReader:RefreshBookFindControls()
         frame.bookFindButton:Disable()
     end
     if combat then
+        bar:HideEmptyHint()
         bar.input:ClearFocus()
         bar.input:Disable()
     else
@@ -3311,9 +3328,11 @@ function ParchmentReader:SubmitBookFind()
     if not bar.findOpen then return false end
     local phrase = self:GetSearchPhrase(bar.input:GetText())
     bar.input:ClearFocus()
+    bar:HideEmptyHint()
     if phrase == "" then
-        bar.feedbackText = L["Enter a phrase to find in this book."]
-        bar.matchText:SetText("—")
+        bar.feedbackText, bar.noMatches = nil, false
+        bar:SetMatchCount(nil, nil)
+        bar:ShowEmptyHint()
         return false
     end
     local navigation = self.readerSearchNavigation
@@ -3394,7 +3413,7 @@ local function CreateBookFindBar(frame, footer)
     separator:SetPoint("RIGHT", close, "LEFT", -5, 0)
     Theme:BindColor(separator, "SetColorTexture", Theme:Get("border", "subtle"))
     local nextMatch = PRUI.IconButton(bar,
-        "Interface\\AddOns\\ParchmentReader\\Assets\\SearchNext", L["Next search match"], {
+        "Interface\\AddOns\\ParchmentReader\\Assets\\SearchNext", nil, {
         width = 22, height = 22, iconSize = 16,
     })
     nextMatch:SetPoint("RIGHT", close, "LEFT", -12, 0)
@@ -3413,12 +3432,15 @@ local function CreateBookFindBar(frame, footer)
     text:SetMaxLines(1)
     SetFontStringColor(text, Theme:Get("accent", "gold"))
     PRUI.AttachTooltip(count, function()
-        return bar.feedbackText or bar.fullMatchText or text:GetText()
+        if bar.feedbackText then return bar.feedbackText end
+        if bar.fullMatchText ~= text:GetText() then return bar.fullMatchText end
     end)
     function bar:RefreshMatchCount()
         local full = self.matchIndex and string.format("%d / %d", self.matchIndex, self.matchCount)
-            or (self.noMatches and "0" or "—")
+            or (self.noMatches and "0" or "")
         self.fullMatchText = full
+
+        if GameTooltip:IsOwned(count) then GameTooltip:Hide() end
 
         local budget = math.max(42, self:GetWidth() - 90 - 80)
 
@@ -3442,7 +3464,7 @@ local function CreateBookFindBar(frame, footer)
         self:RefreshMatchCount()
     end
     local previousMatch = PRUI.IconButton(bar,
-        "Interface\\AddOns\\ParchmentReader\\Assets\\SearchPrevious", L["Previous search match"], {
+        "Interface\\AddOns\\ParchmentReader\\Assets\\SearchPrevious", nil, {
         width = 22, height = 22, iconSize = 16,
     })
     previousMatch:SetPoint("RIGHT", count, "LEFT", -2, 0)
@@ -3457,6 +3479,49 @@ local function CreateBookFindBar(frame, footer)
     container:SetPoint("LEFT", bar, "LEFT", 0, 0)
     container:SetPoint("RIGHT", previousMatch, "LEFT", -6, 0)
     container:SetHeight(24)
+    function bar:HideEmptyHint()
+        self.emptyHintGeneration = (self.emptyHintGeneration or 0) + 1
+        if self.emptyHint then self.emptyHint:Hide() end
+    end
+    function bar:LayoutEmptyHint()
+        local hint = self.emptyHint
+        if not hint then return end
+        local width = math.min(280, self:GetWidth())
+        hint:SetWidth(width)
+        hint.label:SetWidth(width - 20)
+        hint.label:SetHeight(0)
+        hint:SetHeight(math.max(16, hint.label:GetStringHeight() or 32) + 16)
+    end
+    function bar:ShowEmptyHint()
+        if InCombatLockdown() then return end
+        local hint = self.emptyHint
+        if not hint then
+            hint = PRUI.Panel(self, {color = Theme:Get("bg", "popover"),
+                borderColor = Theme:Get("border", "elevated")})
+            hint:SetPoint("BOTTOMLEFT", container, "TOPLEFT", 0, 6)
+            hint:SetFrameLevel(frame:GetFrameLevel() + 20)
+            hint:EnableMouse(false)
+            local label = hint:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            label:SetPoint("TOPLEFT", hint, "TOPLEFT", 10, -8)
+            label:SetJustifyH("LEFT")
+            label:SetWordWrap(true)
+            label:SetText(L["Enter a phrase to find in this book."])
+            SetFontStringColor(label, Theme:Get("text", "primary"))
+            hint.label = label
+            self.emptyHint = hint
+        end
+
+        local submit = self.submitButton
+        submit.pruiTooltipGeneration = (submit.pruiTooltipGeneration or 0) + 1
+        if GameTooltip:IsOwned(submit) then GameTooltip:Hide() end
+        self:LayoutEmptyHint()
+        hint:Show()
+        local generation = self.emptyHintGeneration
+        C_Timer.After(4, function()
+            if self.emptyHintGeneration == generation then self:HideEmptyHint() end
+        end)
+    end
+    bar:HookScript("OnSizeChanged", function() bar:LayoutEmptyHint() end)
 
 
     local submit = CreateFrame("Button", nil, container)
@@ -3475,7 +3540,9 @@ local function CreateBookFindBar(frame, footer)
     submit:SetScript("OnLeave", function() RefreshSubmitIcon(false) end)
     submit:HookScript("OnHide", function() RefreshSubmitIcon(false) end)
     submit:SetScript("OnClick", function() ParchmentReader:SubmitBookFind() end)
-    PRUI.AttachTooltip(submit, L["Find in this book"])
+    PRUI.AttachTooltip(submit, function()
+        if not bar.emptyHint or not bar.emptyHint:IsShown() then return L["Find in this book"] end
+    end)
     input:ClearAllPoints()
     input:SetPoint("TOPLEFT", submit, "TOPRIGHT", 0, 0)
     input:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -1, 1)
@@ -3492,6 +3559,7 @@ local function CreateBookFindBar(frame, footer)
     input:SetScript("OnEscapePressed", function() ParchmentReader:CloseBookFind(true) end)
     input:HookScript("OnTextChanged", function()
         placeholder:SetShown(input:GetText() == "")
+        bar:HideEmptyHint()
         bar.feedbackText, bar.noMatches = nil, false
         if bar.findOpen and ParchmentReader.readerSearchNavigation
             and ParchmentReader.readerSearchNavigation.source == "book"
@@ -3509,6 +3577,7 @@ local function CreateBookFindBar(frame, footer)
     bar.previousMatchButton, bar.nextMatchButton = previousMatch, nextMatch
     PRUI.BindEditorFocusRelease(bar, {input})
     bar:HookScript("OnHide", function()
+        bar:HideEmptyHint()
         if bar.findOpen then ParchmentReader:CloseBookFind(true) end
     end)
     bar:Hide()
@@ -4364,7 +4433,7 @@ function ParchmentReader:CreateReaderFrame()
     searchMatchBar:SetHeight(22)
 
     local previousMatchButton = PRUI.IconButton(
-        searchMatchBar, nil, L["Previous search match"], {
+        searchMatchBar, nil, nil, {
             width = 28,
             height = 22,
             iconText = "<",
@@ -4388,7 +4457,7 @@ function ParchmentReader:CreateReaderFrame()
     end)
 
     local nextMatchButton = PRUI.IconButton(
-        searchMatchBar, nil, L["Next search match"], {
+        searchMatchBar, nil, nil, {
             width = 28,
             height = 22,
             iconText = ">",

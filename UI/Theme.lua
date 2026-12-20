@@ -393,6 +393,13 @@ end
 function Theme:ResolveColor(region, color)
     local role = self.colorRoles[color]
     if not role then return color end
+
+
+    if region.pruiGlassBackgroundAlpha and self.paletteName == "AzerothGlass"
+        and role[1] == "bg" and role[2] == "base" then
+        local base = self.colors.bg.base
+        return {base[1], base[2], base[3], region.pruiGlassBackgroundAlpha}
+    end
     local skin = self:GetSkin()
     if region.pruiWindowTitle and skin and skin.titleInk then return skin.titleInk end
     if self:IsHybrid() and self:IsPaperRegion(region) then
@@ -1307,6 +1314,7 @@ function PRUI.ApplySurface(frame, options)
         background:SetAllPoints()
         frame.pruiBackground = background
     end
+    frame.pruiBackground.pruiGlassBackgroundAlpha = options.glassBackgroundAlpha
     SetTextureColor(frame.pruiBackground, options.color or Theme:Get("bg", "base"))
     PRUI.AddBorder(frame, options.borderColor or Theme:Get("border", "subtle"))
     if options.shadow and not frame.pruiShadow then
@@ -1801,6 +1809,7 @@ function PRUI.Window(parent, options)
         name = options.name,
         color = options.color or Theme:Get("bg", "base"),
         shadow = options.shadow ~= false,
+        glassBackgroundAlpha = options.glassBackgroundAlpha,
     })
     frame:SetClampedToScreen(true)
     PRUI.ApplyClassicFrame(frame)

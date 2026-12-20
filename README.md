@@ -94,10 +94,10 @@ client checks for this bounded change were waived by the owner.
 
 ## Downloads
 
-**Parchment Reader 2.8.0** adds **Find in this book** to Normal and Compact.
-Click the magnifying glass in the title bar to search without leaving your
-current book. For searches across books, choose **Include book text** from
-the sliders menu in the library.
+**Parchment Reader 2.8.1** improves Find feedback, releases library search and
+bookmark rename focus when combat starts, and reopens long collection menus
+with the current choice visible. Settings and Keyboard Help are easier to
+read over a book in Azeroth Glass.
 
 One download covers all supported clients, including WoW Forever. Updating
 preserves your books, collections, bookmarks, reading progress, settings,
@@ -250,6 +250,10 @@ no saved-data reset is required.
 Version 2.8.0 adds search inside the open book and revises library search controls.
 It preserves books, collections, bookmarks, reading progress, settings, and
 unsaved editor drafts. No saved-data reset is required.
+
+Version 2.8.1 improves search feedback, combat focus release, collection menus,
+and overlapping windows. It preserves books, collections, bookmarks, reading
+progress, settings, and unsaved editor drafts. No saved-data reset is required.
 
 ## License
 
