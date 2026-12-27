@@ -623,12 +623,12 @@ function ParchmentReader:SaveCustomBook(oldKey, title, content, collection, base
 
     if oldKey and self.currentBook == oldKey then
 
-
         self:SyncReadingPosition()
         if rekeyed or contentChanged then
             self:CancelReaderJumpRequests()
         end
         if contentChanged then
+            if self.readerContentsNavigation then self:EndContentsNavigation(true) end
             self:EndContentSearchNavigation(true)
             if rekeyed then
                 self.currentReadingOffset = self:ResolveReadingPosition(

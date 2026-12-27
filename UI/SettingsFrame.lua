@@ -380,21 +380,26 @@ function ParchmentReader:CreateSettingsFrame()
             or L["Quest and Game fonts use fixed-size Cyrillic fallback; Morpheus supports Latin only."])
     end
     Text(reading, L["Reader window size"], 0, 316, nil, "primary")
+
     local widthSlider = NumberControl(reading, L["Window width:"], "ParchmentReaderWidthSlider",
-        0, 332, 216, minWidth, metrics.maxWidth, 20, ParchmentReaderDB.windowWidth, function(value)
+        0, 332, 216, minWidth, metrics.maxWidth, 1, ParchmentReaderDB.windowWidth, function(value)
             ParchmentReaderDB.windowWidth = value
             if ParchmentReaderFrame then
                 ParchmentReaderFrame:SetWidth(value)
                 ParchmentReader:SaveReaderPosition()
                 ParchmentReader:UpdateContentWidth()
+            else
+                ParchmentReader:SaveReaderSize(nil, value, ParchmentReaderDB.windowHeight)
             end
         end)
     local heightSlider = NumberControl(reading, L["Window height:"], "ParchmentReaderHeightSlider",
-        240, 332, 216, minHeight, metrics.maxHeight, 20, ParchmentReaderDB.windowHeight, function(value)
+        240, 332, 216, minHeight, metrics.maxHeight, 1, ParchmentReaderDB.windowHeight, function(value)
             ParchmentReaderDB.windowHeight = value
             if ParchmentReaderFrame then
                 ParchmentReaderFrame:SetHeight(value)
                 ParchmentReader:SaveReaderPosition()
+            else
+                ParchmentReader:SaveReaderSize(nil, ParchmentReaderDB.windowWidth, value)
             end
         end)
     frame.widthSlider, frame.heightSlider = widthSlider, heightSlider
