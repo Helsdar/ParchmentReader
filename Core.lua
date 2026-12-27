@@ -155,7 +155,7 @@ function ParchmentReader:RekeyOpenBookReferences(oldKey, newKey)
     end
     self:RekeyEditorDrafts(oldKey, newKey)
     if self.RefreshQuickNoteResumeRow then self:RefreshQuickNoteResumeRow() end
-    local navigation = ParchmentReader.readerSearchNavigation
+    local navigation = self.readerSearchNavigation or self.readerContentsNavigation
     if navigation and navigation.bookKey == oldKey then
         navigation.bookKey = newKey
     end
@@ -1209,8 +1209,9 @@ function ParchmentReader:SetBookLineBreakMode(bookKey, mode)
     local readerShown = isOpen and frame and frame:IsShown()
     if isOpen then
 
-        local navigation = self.readerSearchNavigation
-        if navigation and navigation.bookKey == bookKey then
+        if self.readerContentsNavigation then
+            self:EndContentsNavigation(true)
+        elseif self.readerSearchNavigation and self.readerSearchNavigation.bookKey == bookKey then
             self:EndContentSearchNavigation(true)
         else
             self:SyncReadingPosition()
@@ -1422,6 +1423,7 @@ function ParchmentReader:LoadBook(bookKey)
     self:CancelReaderJumpRequests()
 
     if self.currentBook and ParchmentReaderFrame then
+        if self.readerContentsNavigation then self:EndContentsNavigation(true) end
         if ParchmentReaderFrame.bookmarkPopover then
             ParchmentReaderFrame.bookmarkPopover:Hide()
         end
@@ -1485,6 +1487,10 @@ function ParchmentReader:UpdateFont()
         fontString:Hide()
         fontString:SetText("")
         fontString.chunkIndex = nil
+        if fontString.headingWeight then
+            fontString.headingWeight:Hide()
+            fontString.headingWeight:SetText("")
+        end
         self:ApplyFontTo(fontString)
     end
     if self.readerLayoutMetrics then
@@ -1510,6 +1516,7 @@ function ParchmentReader:UpdateContentWidth()
     frame.readerMessage:SetWidth(textWidth)
     for _, fontString in ipairs(frame.readerTextPool) do
         fontString:SetWidth(textWidth)
+        if fontString.headingWeight then fontString.headingWeight:SetWidth(textWidth) end
     end
 
     self:ScheduleReaderLayout("size-changed")

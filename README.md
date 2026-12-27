@@ -19,6 +19,9 @@ resizable window.
 - Use **Find in this book** from the title-bar magnifying glass in Normal or
   Compact, with a footer search field, match count, and previous/next arrows.
 - Read continuously with automatic position saving.
+- Browse marked sections through **Contents** in Normal and Compact. Preview a
+  section, then **Return** to your original passage or **Stay here** to continue
+  from the new position.
 - Group books into collections.
 - Keep the line breaks of poems, lists, and notes per book with **Keep Line Breaks**
   in the book menu; other books keep joining hard-wrapped prose into paragraphs.
@@ -39,6 +42,8 @@ resizable window.
   gameplay keys available to WoW at other times.
 - Configure reader size, font, transparency, shortcuts, and minimap access, with
   an optional transparent background override while in combat.
+- Enter exact whole-pixel window sizes in **Settings > Reading**, with separate
+  saved dimensions for Normal and Compact.
 - Adjust line spacing from 2 to 10 pixels in **Settings > Reading**, next to
   Font size; the reader updates immediately and keeps your place.
 - Choose Off, Always, Smart, or Custom reader transparency. Custom reveals a
@@ -94,10 +99,9 @@ client checks for this bounded change were waived by the owner.
 
 ## Downloads
 
-**Parchment Reader 2.8.1** improves Find feedback, releases library search and
-bookmark rename focus when combat starts, and reopens long collection menus
-with the current choice visible. Settings and Keyboard Help are easier to
-read over a book in Azeroth Glass.
+**Parchment Reader 2.9.0** adds **Contents** for
+marked section headings, with **Return** and **Stay here** controls for browsing
+without losing your place. Reading settings now retain exact window sizes.
 
 One download covers all supported clients, including WoW Forever. Updating
 preserves your books, collections, bookmarks, reading progress, settings,
@@ -157,6 +161,14 @@ manifest.
   or click the magnifying glass inside the field.
 - Use the contextual footer arrows to move between content matches and **×** to
   return to the ordinary saved reading position.
+- Add section headings in Add Book or Edit Book with two hashes and a space at
+  the left edge, such as `## Before the pull`. Save the book, then click
+  **Contents** in the title bar to choose a section. The reader hides the hashes
+  and shows the heading in bold; the editor keeps them for later edits.
+- While previewing sections, use **Return** to resume your original passage or
+  **Stay here** to save the new reading position. Escape closes the list first,
+  then returns from the preview. Books without marked headings have no Contents
+  button.
 - Click the book page before using keyboard navigation; click outside it or
   press Escape to return keyboard control to WoW.
 - Use the Pin button in the Reader header to lock its position and size and
@@ -254,6 +266,10 @@ unsaved editor drafts. No saved-data reset is required.
 Version 2.8.1 improves search feedback, combat focus release, collection menus,
 and overlapping windows. It preserves books, collections, bookmarks, reading
 progress, settings, and unsaved editor drafts. No saved-data reset is required.
+
+Version 2.9.0 adds Contents and keeps exact window sizes. It preserves books,
+collections, bookmarks, reading progress, settings, and unsaved editor drafts.
+Heading markers remain in editable source. No saved-data reset is required.
 
 ## License
 

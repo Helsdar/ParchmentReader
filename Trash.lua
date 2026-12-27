@@ -210,6 +210,7 @@ function ParchmentReader:TrashBook(key, baseline, options)
     if self.currentBook == key then
         if self.StopReaderScrollAnimation then self:StopReaderScrollAnimation() end
         if self.CancelReaderJumpRequests then self:CancelReaderJumpRequests() end
+        if self.readerContentsNavigation then self:EndContentsNavigation(false) end
         if self.EndContentSearchNavigation then self:EndContentSearchNavigation(false) end
         self.pendingReadingRestore, self.pendingReadingPosition = false, nil
         self.currentBook, self.currentPage, self.currentReadingOffset = nil, 1, 0

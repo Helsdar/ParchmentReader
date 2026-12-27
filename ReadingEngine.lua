@@ -215,10 +215,11 @@ local function FindLastSeparator(content, searchStart, searchEnd, separator)
     return lastEnd
 end
 
-local function FindChunkEnd(content, startOffset)
-    local maximum = math.min(#content, startOffset + CHUNK_TARGET_BYTES)
+local function FindChunkEnd(content, startOffset, limit)
+    limit = limit or #content
+    local maximum = math.min(limit, startOffset + CHUNK_TARGET_BYTES)
     maximum = ParchmentReader:SnapReadingOffset(content, maximum)
-    if maximum >= #content then return #content end
+    if maximum >= limit then return limit end
 
     local minimum = math.min(maximum, startOffset + CHUNK_MIN_BYTES)
     local searchStart = minimum + 1
@@ -243,21 +244,68 @@ local function FindChunkEnd(content, startOffset)
     return chunkEnd
 end
 
-local function SplitIntoChunks(content)
+local function SplitIntoChunks(content, headings)
     local chunks = {}
     local startOffset = 0
+    local function AppendBody(endOffset, beforeHeading)
+        local displayEnd = endOffset
+        if beforeHeading then
+            while displayEnd > startOffset and content:byte(displayEnd) == 10 do
+                displayEnd = displayEnd - 1
+            end
+        end
+        local trailingBreaks = endOffset - displayEnd
+        while startOffset < endOffset do
+            local chunkEnd = startOffset < displayEnd
+                and FindChunkEnd(content, startOffset, displayEnd) or displayEnd
+            if chunkEnd == displayEnd then chunkEnd = endOffset end
+            local chunk = {
+                startOffset = startOffset,
+                endOffset = chunkEnd,
+                text = content:sub(startOffset + 1, chunkEnd),
+            }
 
-    while startOffset < #content do
-        local endOffset = FindChunkEnd(content, startOffset)
-        chunks[#chunks + 1] = {
-            startOffset = startOffset,
-            endOffset = endOffset,
-            text = content:sub(startOffset + 1, endOffset),
-        }
-        startOffset = endOffset
+
+
+            if trailingBreaks > 0 and chunkEnd == endOffset then
+                chunk.displayEndOffset = displayEnd
+                chunk.blankRowsBeforeHeading = trailingBreaks
+                    - (displayEnd > startOffset and 1 or 0)
+            end
+            chunks[#chunks + 1] = chunk
+            startOffset = chunkEnd
+        end
     end
 
+    for _, heading in ipairs(headings) do
+        AppendBody(heading.offset, true)
+        while startOffset < heading.endOffset do
+            local displayStart = math.max(startOffset, heading.titleOffset)
+            local chunkEnd = FindChunkEnd(content, displayStart, heading.titleEndOffset)
+            if chunkEnd == heading.titleEndOffset then chunkEnd = heading.endOffset end
+            chunks[#chunks + 1] = {
+                startOffset = startOffset,
+                endOffset = chunkEnd,
+                text = content:sub(startOffset + 1, chunkEnd),
+                isHeading = true,
+                headingOffset = heading.offset,
+                headingTitleOffset = heading.titleOffset,
+                displayStartOffset = displayStart,
+                displayEndOffset = math.min(chunkEnd, heading.titleEndOffset),
+            }
+            startOffset = chunkEnd
+        end
+    end
+    AppendBody(#content, false)
+
     return chunks
+end
+
+local function GetChunkDisplayText(chunk, localOffset)
+    local displayStart = chunk.displayStartOffset or chunk.startOffset
+    local displayEnd = chunk.displayEndOffset or chunk.endOffset
+    if localOffset then displayEnd = math.min(displayEnd, chunk.startOffset + localOffset) end
+    return chunk.text:sub(displayStart - chunk.startOffset + 1, displayEnd - chunk.startOffset)
 end
 
 local function ConfigureReaderText(fontString)
@@ -273,6 +321,10 @@ local function HideTextPool(frame)
         fontString:Hide()
         fontString:SetText("")
         fontString.chunkIndex = nil
+        if fontString.headingWeight then
+            fontString.headingWeight:Hide()
+            fontString.headingWeight:SetText("")
+        end
     end
 end
 
@@ -304,6 +356,16 @@ function ParchmentReader:ApplyFontTo(fontString)
 
     fontString:SetSpacing(self:NormalizeReaderLineSpacing(ParchmentReaderDB.readerLineSpacing))
     ParchmentReader.Theme:ApplyTextShadow(fontString, fontObject)
+    if fontString.headingWeight then self:ApplyFontTo(fontString.headingWeight) end
+end
+
+local function CreateReaderPoolText(frame, width)
+    local fontString = frame.contentChild:CreateFontString(nil, "OVERLAY")
+    fontString:SetWidth(width)
+    ConfigureReaderText(fontString)
+    ParchmentReader:ApplyFontTo(fontString)
+    fontString:Hide()
+    return fontString
 end
 
 function ParchmentReader:InitializeReaderTextObjects(frame)
@@ -328,12 +390,7 @@ function ParchmentReader:InitializeReaderTextObjects(frame)
     frame.readerMessage = message
 
     for index = 1, TEXT_POOL_SIZE do
-        local fontString = contentChild:CreateFontString(nil, "OVERLAY")
-        fontString:SetWidth(initialWidth)
-        ConfigureReaderText(fontString)
-        self:ApplyFontTo(fontString)
-        fontString:Hide()
-        frame.readerTextPool[index] = fontString
+        frame.readerTextPool[index] = CreateReaderPoolText(frame, initialWidth)
     end
 end
 
@@ -397,19 +454,25 @@ local function BuildChunkLayout(
         }
     end
 
-    local chunks = SplitIntoChunks(content)
+    local headings = ParchmentReader:GetBookContents(ParchmentReader.currentBook)
+    local chunks = SplitIntoChunks(content, headings)
     local lineHeight = math.max(1, MeasureTextHeight(frame, "Ag"))
 
 
     local spacing = math.max(0, tonumber(descriptor.spacing) or 0)
     local top = 0
+    local hasTextRows = false
 
     for index, chunk in ipairs(chunks) do
-        if index > 1 then top = top + spacing end
+        local displayText = GetChunkDisplayText(chunk)
+        local blankGapOnly = chunk.blankRowsBeforeHeading and displayText == ""
+        if hasTextRows and not blankGapOnly then top = top + spacing end
         chunk.top = top
-        chunk.height = math.max(lineHeight, MeasureTextHeight(frame, chunk.text))
+        chunk.height = blankGapOnly and 0
+            or math.max(lineHeight, MeasureTextHeight(frame, displayText))
         chunk.bottom = chunk.top + chunk.height
-        top = chunk.bottom
+        top = chunk.bottom + (chunk.blankRowsBeforeHeading or 0) * (lineHeight + spacing)
+        if not blankGapOnly then hasTextRows = true end
     end
 
     return {
@@ -472,7 +535,20 @@ end
 
 local function MeasurePrefixHeight(frame, chunk, localOffset)
     if localOffset <= 0 then return 0 end
-    return MeasureTextHeight(frame, chunk.text:sub(1, localOffset))
+    return MeasureTextHeight(frame, GetChunkDisplayText(chunk, localOffset))
+end
+
+local function ScrollForRow(layout, chunkIndex, rowTop)
+    if rowTop == 0 then return 0 end
+    local chunk = layout.chunks[chunkIndex]
+    local previous = layout.chunks[chunkIndex - 1]
+
+
+    if previous and previous.blankRowsBeforeHeading and chunk.isHeading and rowTop == chunk.top then
+        local gap = previous.blankRowsBeforeHeading * (layout.lineHeight + layout.descriptor.spacing)
+        return CONTENT_PADDING_TOP + rowTop - math.min(gap, CONTENT_PADDING_TOP)
+    end
+    return CONTENT_PADDING_TOP + rowTop
 end
 
 local function OffsetToScroll(frame, layout, offset)
@@ -484,9 +560,7 @@ local function OffsetToScroll(frame, layout, offset)
     local localOffset = Clamp(safeOffset - chunk.startOffset, 0, #chunk.text)
     local prefixHeight = MeasurePrefixHeight(frame, chunk, localOffset)
     local lineTop = math.max(0, prefixHeight - layout.lineHeight)
-    local rowTop = chunk.top + lineTop
-
-    return rowTop == 0 and 0 or CONTENT_PADDING_TOP + rowTop
+    return ScrollForRow(layout, chunkIndex, chunk.top + lineTop)
 end
 
 local function ScrollToOffset(frame, layout, scrollOffset)
@@ -497,9 +571,19 @@ local function ScrollToOffset(frame, layout, scrollOffset)
     local chunkIndex = FindChunkForY(layout, contentY)
     local chunk = layout.chunks[chunkIndex]
     local localY = Clamp(contentY - chunk.top, 0, chunk.height)
+    if chunk.isHeading and localY < layout.lineHeight then
+
+
+        return chunk.displayStartOffset
+    end
     local targetHeight = localY + layout.lineHeight + 0.5
-    local low = 0
-    local high = #chunk.text
+    local low = (chunk.displayStartOffset or chunk.startOffset) - chunk.startOffset
+
+
+    local high = (chunk.displayEndOffset or chunk.endOffset) - chunk.startOffset
+    if chunk.isHeading and high == #chunk.text then
+        high = ParchmentReader:SnapReadingOffset(chunk.text, math.max(low, high - 1))
+    end
 
     while high - low > 4 do
         local middle = ParchmentReader:SnapReadingOffset(
@@ -531,33 +615,65 @@ local function ScrollToOffset(frame, layout, scrollOffset)
 end
 
 local function HighlightActiveSearchMatch(layout, chunk)
+    local text = GetChunkDisplayText(chunk)
+    local displayStart = chunk.displayStartOffset or chunk.startOffset
+    local displayEnd = chunk.displayEndOffset or chunk.endOffset
     local navigation = ParchmentReader.readerSearchNavigation
     if not navigation
         or navigation.bookKey ~= layout.bookKey
         or navigation.content ~= layout.content
     then
-        return chunk.text
+        return text
     end
 
     local match = navigation.matches[navigation.activeIndex]
-    if not match
-        or match.endOffset <= chunk.startOffset
-        or match.startOffset >= chunk.endOffset
+    if match and chunk.isHeading
+        and match.startOffset >= chunk.headingOffset
+        and match.startOffset < chunk.headingTitleOffset
+        and match.endOffset <= chunk.headingTitleOffset
     then
-        return chunk.text
+
+
+        return ParchmentReader.Theme:SearchMatchColor() .. text .. SEARCH_MATCH_COLOR_END
+    end
+    if not match
+        or match.endOffset <= displayStart
+        or match.startOffset >= displayEnd
+    then
+        return text
     end
 
-    local highlightStart = math.max(match.startOffset, chunk.startOffset)
-    local highlightEnd = math.min(match.endOffset, chunk.endOffset)
-    local localStart = highlightStart - chunk.startOffset
-    local localEnd = highlightEnd - chunk.startOffset
+    local highlightStart = math.max(match.startOffset, displayStart)
+    local highlightEnd = math.min(match.endOffset, displayEnd)
+    local localStart = highlightStart - displayStart
+    local localEnd = highlightEnd - displayStart
     return table.concat({
-        string.sub(chunk.text, 1, localStart),
+        string.sub(text, 1, localStart),
         ParchmentReader.Theme:SearchMatchColor(),
-        string.sub(chunk.text, localStart + 1, localEnd),
+        string.sub(text, localStart + 1, localEnd),
         SEARCH_MATCH_COLOR_END,
-        string.sub(chunk.text, localEnd + 1),
+        string.sub(text, localEnd + 1),
     })
+end
+
+local function RenderHeadingWeight(frame, fontString, chunk, text)
+    local weight = fontString.headingWeight
+    if not chunk.isHeading then
+        if weight then weight:Hide(); weight:SetText("") end
+        return
+    end
+    if not weight then
+        weight = CreateReaderPoolText(frame, frame.readerTextWidth or frame.readerMeasureText:GetWidth())
+        fontString.headingWeight = weight
+    end
+
+
+
+    weight:SetWidth(frame.readerTextWidth or frame.readerMeasureText:GetWidth())
+    weight:ClearAllPoints()
+    weight:SetPoint("TOPLEFT", fontString, "TOPLEFT", 0.5, 0)
+    weight:SetText(text)
+    weight:Show()
 end
 
 function ParchmentReader:RenderVisibleReaderChunks(scrollOffset)
@@ -577,13 +693,19 @@ function ParchmentReader:RenderVisibleReaderChunks(scrollOffset)
     local firstChunkIndex = FindChunkForY(layout, visibleTop)
     local lastChunkIndex = firstChunkIndex - 1
 
-    while lastChunkIndex < #layout.chunks
-        and lastChunkIndex - firstChunkIndex + 1 < #frame.readerTextPool
-    do
+    while lastChunkIndex < #layout.chunks do
         local chunk = layout.chunks[lastChunkIndex + 1]
         if chunk.top > visibleBottom then break end
         lastChunkIndex = lastChunkIndex + 1
     end
+
+
+
+    for index = #frame.readerTextPool + 1, lastChunkIndex - firstChunkIndex + 1 do
+        frame.readerTextPool[index] = CreateReaderPoolText(
+            frame, frame.readerTextWidth or frame.readerMeasureText:GetWidth())
+    end
+    layout.poolSize = #frame.readerTextPool
 
     if layout.visibleChunkStart == firstChunkIndex
         and layout.visibleChunkEnd == lastChunkIndex
@@ -602,7 +724,9 @@ function ParchmentReader:RenderVisibleReaderChunks(scrollOffset)
             "TOPLEFT",
             8,
             -(CONTENT_PADDING_TOP + chunk.top))
-        fontString:SetText(HighlightActiveSearchMatch(layout, chunk))
+        local text = HighlightActiveSearchMatch(layout, chunk)
+        fontString:SetText(text)
+        RenderHeadingWeight(frame, fontString, chunk, text)
         fontString.chunkIndex = chunkIndex
         fontString:Show()
 
@@ -614,6 +738,10 @@ function ParchmentReader:RenderVisibleReaderChunks(scrollOffset)
         fontString:Hide()
         fontString:SetText("")
         fontString.chunkIndex = nil
+        if fontString.headingWeight then
+            fontString.headingWeight:Hide()
+            fontString.headingWeight:SetText("")
+        end
     end
 
     layout.visibleChunkStart = firstChunkIndex
@@ -750,9 +878,12 @@ function ParchmentReader:GetReaderBookmarkAnchor()
             frame, chunk, math.max(0, -chunkTop) + layout.lineHeight)
         local searchAt = prefixEnd
             and self:SnapReadingOffset(chunk.text, prefixEnd - 1) + 1
-        while searchAt and searchAt <= #chunk.text do
+        local displayStart = (chunk.displayStartOffset or chunk.startOffset) - chunk.startOffset
+        local displayEnd = (chunk.displayEndOffset or chunk.endOffset) - chunk.startOffset
+        if searchAt then searchAt = math.max(searchAt, displayStart + 1) end
+        while searchAt and searchAt <= displayEnd do
             local characterStart = chunk.text:find("%S", searchAt)
-            if not characterStart then break end
+            if not characterStart or characterStart > displayEnd then break end
             local offset, prefixHeight, wordEnd = MeasureBookmarkCharacterRow(
                 frame, layout, chunk, characterStart)
             local top = chunkTop + prefixHeight - layout.lineHeight
@@ -778,13 +909,16 @@ function ParchmentReader:ScrollReaderToBookmarkOffset(offset)
     local safeOffset = self:SnapReadingOffset(layout.content, offset)
     local chunkIndex = FindChunkForOffset(layout, safeOffset)
     if not chunkIndex then return false end
+    self:EndContentsNavigation(true)
     local chunk = layout.chunks[chunkIndex]
-    local characterStart = chunk.text:find("%S", safeOffset - chunk.startOffset + 1)
+    local displayStart = (chunk.displayStartOffset or chunk.startOffset) - chunk.startOffset
+    local characterStart = chunk.text:find("%S",
+        math.max(displayStart, safeOffset - chunk.startOffset) + 1)
     local targetScroll = OffsetToScroll(frame, layout, safeOffset)
     if characterStart then
         local _, prefixHeight = MeasureBookmarkCharacterRow(frame, layout, chunk, characterStart)
         local rowTop = chunk.top + math.max(0, prefixHeight - layout.lineHeight)
-        targetScroll = rowTop == 0 and 0 or CONTENT_PADDING_TOP + rowTop
+        targetScroll = ScrollForRow(layout, chunkIndex, rowTop)
     end
     self:ScrollReaderTo(targetScroll, true)
     return true
@@ -819,6 +953,16 @@ function ParchmentReader:CommitReadingPosition(scrollOffset)
         and searchNavigation.content == layout.content
     then
         searchNavigation.transientOffset = offset
+        layout.lastCommittedScroll = clampedScroll
+        return
+    end
+
+    local contentsNavigation = self.readerContentsNavigation
+    if contentsNavigation
+        and contentsNavigation.bookKey == self.currentBook
+        and contentsNavigation.content == layout.content
+    then
+        contentsNavigation.transientOffset = offset
         layout.lastCommittedScroll = clampedScroll
         return
     end
@@ -961,6 +1105,7 @@ function ParchmentReader:ScrollReaderByViewport(factor)
 end
 
 function ParchmentReader:ScrollReaderToStart()
+    self:EndContentsNavigation(true)
     self:ScrollReaderTo(0, false)
 end
 
@@ -1010,6 +1155,7 @@ function ParchmentReader:ScrollReaderToEnd()
     local frame = ParchmentReaderFrame
     local layout = self.readerLayoutMetrics
     if not frame or not layout then return end
+    self:EndContentsNavigation(true)
     self:ScrollReaderTo(GetMaximumScroll(frame, layout), false)
 end
 
@@ -1064,13 +1210,19 @@ local function RefreshContentSearchNavigationControls(self)
     end
 end
 
+local function RefreshContentsNavigationControls(self)
+    if self.RefreshContentsControls then
+        self:RefreshContentsControls()
+    end
+end
+
 local function InvalidateSearchHighlight(layout)
     if not layout then return end
     layout.visibleChunkStart = nil
     layout.visibleChunkEnd = nil
 end
 
-local function SetReaderScrollWithoutPersistence(self, readingOffset, context)
+local function SetReaderScrollWithoutPersistence(self, readingOffset, context, exactScroll)
     local frame = ParchmentReaderFrame
     local layout = self.readerLayoutMetrics
     if not frame or not layout or layout.bookKey ~= self.currentBook then
@@ -1078,7 +1230,7 @@ local function SetReaderScrollWithoutPersistence(self, readingOffset, context)
     end
 
     local safeOffset = self:SnapReadingOffset(layout.content, readingOffset)
-    local targetScroll = OffsetToScroll(frame, layout, safeOffset)
+    local targetScroll = exactScroll or OffsetToScroll(frame, layout, safeOffset)
     if context then
         targetScroll = targetScroll - frame.contentScroll:GetHeight() * context
     end
@@ -1091,6 +1243,98 @@ local function SetReaderScrollWithoutPersistence(self, readingOffset, context)
     InvalidateSearchHighlight(layout)
     self:HandleReaderScroll(targetScroll)
     layout.lastCommittedScroll = targetScroll
+    return true
+end
+
+function ParchmentReader:GetContentsNavigationState()
+    local navigation = self.readerContentsNavigation
+    local layout = self.readerLayoutMetrics
+    if not navigation
+        or not layout
+        or navigation.bookKey ~= self.currentBook
+        or navigation.content ~= layout.content
+    then
+        return nil
+    end
+    return navigation.activeIndex, #navigation.entries, navigation.bookKey
+end
+
+function ParchmentReader:EndContentsNavigation(restorePosition)
+    local navigation = self.readerContentsNavigation
+    if not navigation then return false end
+
+    self.readerContentsNavigation = nil
+    local layout = self.readerLayoutMetrics
+    if restorePosition == true
+        and layout
+        and navigation.bookKey == self.currentBook
+        and navigation.content == layout.content
+    then
+
+        local exactScroll = navigation.returnLayoutSignature ~= nil
+            and navigation.returnLayoutSignature == layout.layoutSignature
+            and navigation.returnScroll or nil
+        SetReaderScrollWithoutPersistence(self, navigation.returnOffset, nil, exactScroll)
+    end
+
+    RefreshContentsNavigationControls(self)
+    return true
+end
+
+function ParchmentReader:StartContentsNavigation(bookKey, entryIndex)
+    local frame = ParchmentReaderFrame
+    local layout = self.readerLayoutMetrics
+    if not frame or not layout
+        or bookKey ~= self.currentBook or layout.bookKey ~= bookKey
+    then
+        return false
+    end
+
+    local entries = self:GetBookContents(bookKey)
+    local index = math.floor(tonumber(entryIndex) or 1)
+    if not entries[index] then return false end
+
+    self:EndContentSearchNavigation(true)
+    local navigation = self.readerContentsNavigation
+    if navigation
+        and (navigation.bookKey ~= bookKey or navigation.content ~= layout.content)
+    then
+        self:EndContentsNavigation(false)
+        navigation = nil
+    end
+    if not navigation then
+        local returnOffset = self:GetCurrentReaderViewportOffset() or 0
+        navigation = {
+            bookKey = bookKey,
+            content = layout.content,
+            entries = entries,
+            returnOffset = returnOffset,
+            returnScroll = Clamp(frame.contentScroll:GetVerticalScroll() or 0,
+                0, GetMaximumScroll(frame, layout)),
+            returnLayoutSignature = layout.layoutSignature,
+        }
+        self.readerContentsNavigation = navigation
+    end
+    navigation.activeIndex = index
+    if not SetReaderScrollWithoutPersistence(self, entries[index].offset) then
+        return false
+    end
+
+    RefreshContentsNavigationControls(self)
+    return true
+end
+
+function ParchmentReader:KeepContentsPosition()
+    if not self:GetContentsNavigationState() then return false end
+
+    local frame = ParchmentReaderFrame
+    local layout = self.readerLayoutMetrics
+    local scrollOffset = frame.contentScroll:GetVerticalScroll() or 0
+    self:StopReaderScrollAnimation()
+    self:EndContentsNavigation(false)
+
+    layout.lastCommittedScroll = nil
+    self:CommitReadingPosition(scrollOffset)
     return true
 end
 
@@ -1168,6 +1412,8 @@ function ParchmentReader:StartContentSearchNavigation(bookKey, phrase, source)
         return false
     end
 
+    self:EndContentsNavigation(true)
+
     source = source == "book" and "book" or "library"
     local matches = self:GetContentPhraseMatches(layout.content, normalizedPhrase)
     if #matches == 0 then
@@ -1234,9 +1480,11 @@ function ParchmentReader:HandleReaderKey(key)
         self:ScrollReaderByViewport(0.9)
     elseif key == "HOME" then
         self:EndContentSearchNavigation(true)
+        self:EndContentsNavigation(true)
         self:RequestReturnToBeginning()
     elseif key == "END" then
         self:EndContentSearchNavigation(true)
+        self:EndContentsNavigation(true)
         self:RequestGoToEnd()
     else
         return false
@@ -1285,6 +1533,7 @@ function ParchmentReader:UpdateReader(requestedReason)
     local book = self.currentBook and self.books[self.currentBook]
     if not book then
         self:EndContentSearchNavigation(false)
+        self:EndContentsNavigation(false)
         self:StopReaderScrollAnimation()
         self.readerLayoutMetrics = nil
         HideTextPool(frame)
@@ -1301,6 +1550,7 @@ function ParchmentReader:UpdateReader(requestedReason)
         if self.RefreshBookmarkControls then
             self:RefreshBookmarkControls()
         end
+        RefreshContentsNavigationControls(self)
         return
     end
 
@@ -1318,6 +1568,13 @@ function ParchmentReader:UpdateReader(requestedReason)
     then
         self:EndContentSearchNavigation(false)
     end
+    local contentsNavigation = self.readerContentsNavigation
+    if contentsNavigation
+        and (contentsNavigation.bookKey ~= self.currentBook
+            or contentsNavigation.content ~= content)
+    then
+        self:EndContentsNavigation(false)
+    end
     local descriptor = self:BuildLayoutDescriptor(frame, book)
     local layoutSignature = self:BuildLayoutSignature(descriptor)
     local layoutKey = self:BuildLayoutKey(descriptor)
@@ -1333,6 +1590,7 @@ function ParchmentReader:UpdateReader(requestedReason)
         if self.RefreshBookmarkControls then
             self:RefreshBookmarkControls()
         end
+        RefreshContentsNavigationControls(self)
         return
     end
 
@@ -1400,6 +1658,7 @@ function ParchmentReader:UpdateReader(requestedReason)
     if self.RefreshBookmarkControls then
         self:RefreshBookmarkControls()
     end
+    RefreshContentsNavigationControls(self)
 end
 
 function ParchmentReader:GetReaderPoolDiagnostics()

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.9.0 - 2026-12-27
+
+- Added **Contents** in Normal and Compact for books with section headings. Start a heading at the left edge with two hashes and a space, such as `## Before the pull`. The reader displays **Before the pull** in bold and adds it to the Contents list; the editor keeps the original text.
+- Choose a section to preview it, then use **Return** to resume your original passage or **Stay here** to keep reading from the new position. You can browse several sections and switch modes before returning. Existing bookmarks keep their places.
+- The Contents list opens at the current section. Scroll long lists with the mouse wheel or arrows, and hover a shortened title to read it in full. Books without marked headings keep their usual title bar.
+- **Settings > Reading** now keeps the exact whole-pixel width and height you enter, such as 674 x 508, instead of rounding to larger steps. Normal and Compact retain their separate sizes, including changes made before the reader first opens.
+
+Existing books, collections, bookmarks, reading progress, settings, and unsaved editor drafts are preserved. No saved-data reset is required. One shared package includes every supported client manifest.
+
 ## 2.8.1 — 2026-12-20
 
 - **Find in this book** leaves the counter blank until you search. Hovering over the counter now explains **0** or shows the full count when space is tight.

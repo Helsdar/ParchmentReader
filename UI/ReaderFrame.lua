@@ -14,6 +14,10 @@ local BOOKMARK_POPOVER_MAX_WIDTH = 340
 local BOOKMARK_POPOVER_HEADER_HEIGHT = 38
 local BOOKMARK_POPOVER_FOOTER_HEIGHT = 38
 local BOOKMARK_POPOVER_MARGIN = 6
+local CONTENTS_ROW_POOL_SIZE = 6
+local CONTENTS_ROW_HEIGHT = 28
+local CONTENTS_HEADER_HEIGHT = 34
+local CONTENTS_FOOTER_HEIGHT = 30
 
 local NATIVE_TOOLTIP_COLORS = {
     collection = {0.82, 0.68, 0.38},
@@ -83,6 +87,7 @@ local function HideReaderMenus(frame)
     if frame then
         if frame.collectionPopover then frame.collectionPopover:Hide() end
         if frame.bookmarkPopover then frame.bookmarkPopover:Hide() end
+        if frame.contentsPopover then frame.contentsPopover:Hide() end
         if frame.searchOptionsPopover then frame.searchOptionsPopover:Hide() end
     end
     local menus = {
@@ -2838,6 +2843,7 @@ local function IsReaderInteractionActive(frame)
 
     return IsShownAndMouseOver(frame.collectionPopover)
         or IsShownAndMouseOver(frame.bookmarkPopover)
+        or IsShownAndMouseOver(frame.contentsPopover)
         or IsShownAndMouseOver(_G.ParchmentReaderCollectionContextMenu)
         or IsShownAndMouseOver(_G.ParchmentReaderBookContextMenu)
         or IsShownAndMouseOver(_G.ParchmentReaderBookMovePopover)
@@ -3361,6 +3367,7 @@ function ParchmentReader:ShowBookFind()
     end
     if InCombatLockdown() then return false end
 
+    self:EndContentsNavigation(true)
     HideReaderMenus(frame)
     self:SetReaderKeyboardFocus(false)
     if frame.searchBox then frame.searchBox:ClearFocus() end
@@ -3585,6 +3592,274 @@ local function CreateBookFindBar(frame, footer)
     return bar
 end
 
+local function ContentsTitle(section)
+    return ((section and section.title or ""):gsub("|", "||"))
+end
+
+local function RefreshContentsPopover(popover)
+    local reader = ParchmentReader
+    local frame = popover.readerFrame
+    local sections = reader:GetBookContents(reader.currentBook)
+    if #sections == 0 then popover:Hide() return end
+
+    local book = reader.books[reader.currentBook]
+    if popover.bookKey and (popover.bookKey ~= reader.currentBook
+        or popover.bookContent ~= book.content) then
+        popover:Hide()
+        return
+    end
+    if popover.bookKey ~= reader.currentBook or popover.bookContent ~= book.content then
+        popover.bookKey, popover.bookContent = reader.currentBook, book.content
+        popover.offset, popover.revealCurrent = 0, true
+    end
+    local availableHeight = frame:GetHeight() - Theme.metrics.topbarHeight
+        - Theme.metrics.footerHeight - 12
+    local withoutFooter = Clamp(math.floor((availableHeight - CONTENTS_HEADER_HEIGHT - 6)
+        / CONTENTS_ROW_HEIGHT), 1, CONTENTS_ROW_POOL_SIZE)
+    local overflow = #sections > withoutFooter
+    local visibleRows = overflow and Clamp(math.floor((availableHeight
+        - CONTENTS_HEADER_HEIGHT - CONTENTS_FOOTER_HEIGHT) / CONTENTS_ROW_HEIGHT),
+        1, CONTENTS_ROW_POOL_SIZE) or #sections
+    local previousRowCount = popover.visibleRowCount
+    popover.visibleRowCount = visibleRows
+    popover:SetSize(math.min(340, frame:GetWidth() - 12),
+        CONTENTS_HEADER_HEIGHT + visibleRows * CONTENTS_ROW_HEIGHT
+            + (overflow and CONTENTS_FOOTER_HEIGHT or 6))
+    popover:ClearAllPoints()
+    popover:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -Theme.metrics.topbarHeight - 6)
+    local maximumOffset = math.max(0, #sections - visibleRows)
+    local activeIndex = reader:GetContentsNavigationState()
+    if not activeIndex then
+        local readingOffset = reader.currentReadingOffset or 0
+        for index, section in ipairs(sections) do
+            if section.offset <= readingOffset then activeIndex = index else break end
+        end
+    end
+    if activeIndex and (popover.revealCurrent or previousRowCount ~= visibleRows) then
+        if activeIndex <= popover.offset then
+            popover.offset = activeIndex - 1
+        elseif activeIndex > popover.offset + visibleRows then
+            popover.offset = activeIndex - visibleRows
+        end
+    end
+    popover.offset = Clamp(popover.offset or 0, 0, maximumOffset)
+    popover.revealCurrent = nil
+    for poolIndex, row in ipairs(popover.rows) do
+
+        row.pruiTooltipGeneration = (row.pruiTooltipGeneration or 0) + 1
+        if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+        local sectionIndex = popover.offset + poolIndex
+        local section = poolIndex <= visibleRows and sections[sectionIndex] or nil
+        row.sectionIndex, row.section = section and sectionIndex or nil, section
+        row:SetText(ContentsTitle(section))
+        PRUI.SetButtonSelected(row, section ~= nil and sectionIndex == activeIndex)
+        row:SetShown(section ~= nil)
+    end
+    popover.rangeText:SetFormattedText(L["%d-%d of %d"], popover.offset + 1,
+        math.min(#sections, popover.offset + visibleRows), #sections)
+    popover.rangeText:SetShown(overflow)
+    popover.scrollUpButton:SetShown(overflow)
+    popover.scrollDownButton:SetShown(overflow)
+    if popover.offset > 0 then popover.scrollUpButton:Enable()
+    else popover.scrollUpButton:Disable() end
+    if popover.offset < maximumOffset then popover.scrollDownButton:Enable()
+    else popover.scrollDownButton:Disable() end
+end
+
+local function CreateContentsPopover(frame, owner)
+    local popover = PRUI.Panel(frame, {
+        name = "ParchmentReaderContentsPopover", color = Theme:Get("bg", "popover"),
+        borderColor = Theme:Get("border", "elevated"), shadow = false,
+    })
+    popover:SetFrameLevel(frame:GetFrameLevel() + 30)
+    popover:SetClampedToScreen(true)
+    popover:EnableMouse(true)
+    popover:EnableMouseWheel(true)
+    popover.owner, popover.readerFrame = owner, frame
+    popover.offset, popover.rows = 0, {}
+
+    local title = popover:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", popover, "TOPLEFT", 12, -10)
+    title:SetPoint("TOPRIGHT", popover, "TOPRIGHT", -38, -10)
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
+    title:SetText(L["Contents"])
+    SetFontStringColor(title, Theme:Get("text", "primary"))
+    local close = PRUI.IconButton(popover,
+        "Interface\\AddOns\\ParchmentReader\\Assets\\SearchClose", L["Close"],
+        {width = 22, height = 22, iconSize = 14})
+    close:SetPoint("TOPRIGHT", popover, "TOPRIGHT", -6, -6)
+    close:SetScript("OnClick", function() popover:Hide() end)
+    popover.closeButton = close
+
+    for index = 1, CONTENTS_ROW_POOL_SIZE do
+        local row = PRUI.Button(popover, "", {
+            height = CONTENTS_ROW_HEIGHT, justifyH = "LEFT", skinRole = "row",
+            fontObject = "GameFontNormal",
+        })
+        row:SetPoint("TOPLEFT", popover, "TOPLEFT", 6,
+            -CONTENTS_HEADER_HEIGHT - (index - 1) * CONTENTS_ROW_HEIGHT)
+        row:SetPoint("TOPRIGHT", popover, "TOPRIGHT", -6,
+            -CONTENTS_HEADER_HEIGHT - (index - 1) * CONTENTS_ROW_HEIGHT)
+        row:SetScript("OnClick", function(self)
+            if self.sectionIndex and ParchmentReader:StartContentsNavigation(
+                popover.bookKey, self.sectionIndex) then popover:Hide() end
+        end)
+        PRUI.AttachTooltip(row, function(self)
+            if self.section and self.label:IsTruncated() then return ContentsTitle(self.section) end
+        end, {wrapText = true})
+        popover.rows[index] = row
+    end
+    local down = PRUI.IconButton(popover, nil, L["Later sections"],
+        {width = 22, height = 22, iconText = ">", fontObject = "GameFontNormalSmall"})
+    CenterButtonSymbol(down)
+    down:SetPoint("BOTTOMRIGHT", popover, "BOTTOMRIGHT", -6, 4)
+    down:SetScript("OnClick", function()
+        popover.offset = popover.offset + 1
+        RefreshContentsPopover(popover)
+    end)
+    local up = PRUI.IconButton(popover, nil, L["Earlier sections"],
+        {width = 22, height = 22, iconText = "<", fontObject = "GameFontNormalSmall"})
+    CenterButtonSymbol(up)
+    up:SetPoint("RIGHT", down, "LEFT", -3, 0)
+    up:SetScript("OnClick", function()
+        popover.offset = popover.offset - 1
+        RefreshContentsPopover(popover)
+    end)
+    local range = popover:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    range:SetPoint("BOTTOMLEFT", popover, "BOTTOMLEFT", 12, 8)
+    range:SetPoint("BOTTOMRIGHT", up, "BOTTOMLEFT", -7, 4)
+    range:SetJustifyH("LEFT")
+    SetFontStringColor(range, Theme:Get("text", "muted"))
+    popover.scrollUpButton, popover.scrollDownButton, popover.rangeText = up, down, range
+    popover:SetScript("OnMouseWheel", function(_, delta)
+        popover.offset = popover.offset - delta
+        RefreshContentsPopover(popover)
+    end)
+    ConfigureOutsideDismiss(popover)
+    popover:HookScript("OnShow", function()
+        popover.revealCurrent = true
+        RefreshContentsPopover(popover)
+    end)
+    popover:HookScript("OnHide", function()
+        popover.bookKey, popover.bookContent = nil, nil
+        for _, row in ipairs(popover.rows) do
+            row.pruiTooltipGeneration = (row.pruiTooltipGeneration or 0) + 1
+            if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+            row.sectionIndex, row.section = nil, nil
+            row:SetText("")
+        end
+    end)
+    popover:Hide()
+    ParchmentReader:RegisterEscapeClose("ParchmentReaderContentsPopover")
+    return popover
+end
+
+function ParchmentReader:ShowBookContents()
+    local frame = ParchmentReaderFrame
+    if not frame or not frame:IsShown() or #self:GetBookContents(self.currentBook) == 0 then
+        return false
+    end
+    if frame.contentsPopover:IsShown() then frame.contentsPopover:Hide() return true end
+    self:CloseBookFind(true)
+    self:EndContentSearchNavigation(true)
+    HideReaderMenus(frame)
+    self:SetReaderKeyboardFocus(false)
+    if frame.searchBox then frame.searchBox:ClearFocus() end
+    frame.contentsPopover:Show()
+    return true
+end
+
+local function CreateContentsControls(frame, topbar)
+    local button = PRUI.IconButton(topbar, nil, L["Contents"], {width = 24, height = 24})
+    button.label:Hide()
+
+    local glyph = CreateFrame("Frame", nil, button.pruiContent)
+    glyph:SetSize(14, 14)
+    glyph:SetPoint("CENTER")
+    glyph.lines = {}
+    for index = 1, 3 do
+        local line = glyph:CreateTexture(nil, "ARTWORK")
+        line:SetColorTexture(1, 1, 1, 1)
+        line:SetSize(12, 2)
+        line:SetPoint("TOPLEFT", glyph, "TOPLEFT", 1, -2 - (index - 1) * 4)
+        glyph.lines[index] = line
+    end
+    function glyph:SetVertexColor(...)
+        for _, line in ipairs(self.lines) do line:SetVertexColor(...) end
+    end
+    button.icon = glyph
+    button.pruiSelectedTextColor = Theme:Get("accent", "gold")
+    PRUI.RefreshButton(button)
+    button:SetScript("OnClick", function() ParchmentReader:ShowBookContents() end)
+    frame.contentsButton = button
+    frame.contentsPopover = CreateContentsPopover(frame, button)
+    return button
+end
+
+local function CreateContentsBar(frame, footer)
+    local bar = CreateFrame("Frame", "ParchmentReaderContentsBar", footer)
+    bar:SetPoint("CENTER", footer, "CENTER", 0, 0)
+    bar:SetSize(BookFindWidth(footer:GetWidth()), 24)
+    local keep = PRUI.Button(bar, L["Stay here"], {height = 22})
+    keep:SetPoint("RIGHT", bar, "RIGHT", 0, 0)
+    keep:SetScript("OnClick", function() ParchmentReader:KeepContentsPosition() end)
+    PRUI.AttachTooltip(keep, L["Keep reading from this position"])
+    local back = PRUI.Button(bar, L["Return"], {height = 22})
+    back:SetPoint("RIGHT", keep, "LEFT", -4, 0)
+    back:SetScript("OnClick", function() ParchmentReader:EndContentsNavigation(true) end)
+    PRUI.AttachTooltip(back, L["Return to original passage"])
+    local labelArea = CreateFrame("Frame", nil, bar)
+    labelArea:SetPoint("LEFT", bar, "LEFT", 0, 0)
+    labelArea:SetPoint("RIGHT", back, "LEFT", -6, 0)
+    labelArea:SetHeight(22)
+    labelArea:EnableMouse(true)
+    local label = labelArea:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetAllPoints()
+    label:SetWordWrap(false)
+    label:SetMaxLines(1)
+    label:SetJustifyH("LEFT")
+    SetFontStringColor(label, Theme:Get("accent", "gold"))
+    PRUI.AttachTooltip(labelArea, function()
+        if label:IsTruncated() then return label:GetText() end
+    end, {wrapText = true})
+    bar.label, bar.labelArea, bar.returnButton, bar.keepButton = label, labelArea, back, keep
+    function bar:Refresh(index)
+        local sections = ParchmentReader:GetBookContents(ParchmentReader.currentBook)
+        local section = index and sections[index]
+        self.label:SetText(ContentsTitle(section))
+
+        self.returnButton:SetWidth(math.min(self:GetWidth() * 0.38,
+            math.max(48, self.returnButton.label:GetStringWidth() + 18)))
+        self.keepButton:SetWidth(math.min(self:GetWidth() * 0.42,
+            math.max(62, self.keepButton.label:GetStringWidth() + 18)))
+        self:SetShown(section ~= nil)
+    end
+    bar:HookScript("OnHide", function()
+        if ParchmentReader:GetContentsNavigationState() then
+            ParchmentReader:EndContentsNavigation(true)
+        end
+    end)
+    bar:Hide()
+    ParchmentReader:RegisterEscapeClose("ParchmentReaderContentsBar")
+    frame.contentsBar = bar
+    return bar
+end
+
+function ParchmentReader:RefreshContentsControls()
+    local frame = ParchmentReaderFrame
+    if not frame or not frame.contentsButton then return end
+    local sections = self:GetBookContents(self.currentBook)
+    local hasSections = #sections > 0
+    local visibilityChanged = frame.contentsButton:IsShown() ~= hasSections
+    frame.contentsButton:SetShown(hasSections)
+    PRUI.SetButtonSelected(frame.contentsButton, self:GetContentsNavigationState() ~= nil)
+    if frame.contentsPopover:IsShown() then RefreshContentsPopover(frame.contentsPopover) end
+    if not hasSections then frame.contentsPopover:Hide() end
+    if visibilityChanged and frame.RefreshTitleAreaLayout then frame:RefreshTitleAreaLayout() end
+    if self.RefreshContentSearchNavigationControls then self:RefreshContentSearchNavigationControls() end
+end
+
 function ParchmentReader:CreateReaderFrame()
     local metrics = Theme.metrics
     local minWidth, minHeight = self:GetReaderMinimumSize()
@@ -3767,6 +4042,7 @@ function ParchmentReader:CreateReaderFrame()
     frame.helpButton = helpButton
 
     local bookFindButton = CreateBookFindControls(frame, topbar)
+    local contentsButton = CreateContentsControls(frame, topbar)
 
     local titleArea = CreateFrame("Button", nil, topbar)
     titleArea:SetHeight(metrics.topbarHeight - 4)
@@ -4426,6 +4702,7 @@ function ParchmentReader:CreateReaderFrame()
     frame.bookmarkCount = bookmarkCount
 
     local bookFindBar = CreateBookFindBar(frame, footer)
+    local contentsBar = CreateContentsBar(frame, footer)
 
     local searchMatchBar = CreateFrame("Frame", nil, navigation)
     searchMatchBar:SetPoint("LEFT", navigation, "LEFT", 0, 0)
@@ -4485,7 +4762,9 @@ function ParchmentReader:CreateReaderFrame()
         local matchIndex, matchCount = self:GetContentSearchNavigationState()
         local active = matchIndex ~= nil
         local localFind = bookFindBar.findOpen == true
-        navigation:SetShown(not localFind)
+        local contentsIndex = self:GetContentsNavigationState()
+        navigation:SetShown(not localFind and contentsIndex == nil)
+        contentsBar:Refresh(contentsIndex)
         bookFindBar:SetShown(localFind)
         PRUI.SetButtonSelected(bookFindButton, localFind)
         if localFind then
@@ -4526,6 +4805,8 @@ function ParchmentReader:CreateReaderFrame()
             return
         end
 
+        ParchmentReader:EndContentsNavigation(true)
+        frame.contentsPopover:Hide()
         frame.collectionPopover:Hide()
         local collectionMenu = _G.ParchmentReaderCollectionContextMenu
         if collectionMenu then collectionMenu:Hide() end
@@ -4541,6 +4822,8 @@ function ParchmentReader:CreateReaderFrame()
         navigation:SetWidth(math.max(180, math.min(380, footerWidth - 68)))
         bookFindBar:SetWidth(BookFindWidth(footerWidth))
         bookFindBar:RefreshMatchCount()
+        contentsBar:SetWidth(BookFindWidth(footerWidth))
+        contentsBar:Refresh(ParchmentReader:GetContentsNavigationState())
     end)
 
     frame.collectionPopover = CreateCollectionPopover(frame)
@@ -4553,6 +4836,9 @@ function ParchmentReader:CreateReaderFrame()
         brandSlot,
         helpButton,
         bookFindButton,
+        contentsButton,
+        contentsBar.returnButton,
+        contentsBar.keepButton,
         bookFindBar.previousMatchButton,
         bookFindBar.nextMatchButton,
         bookFindBar.closeButton,
@@ -4593,15 +4879,19 @@ function ParchmentReader:CreateReaderFrame()
             or helpButton
         bookFindButton:ClearAllPoints()
         bookFindButton:SetPoint("RIGHT", rightControl, "LEFT", -3, 0)
+        contentsButton:ClearAllPoints()
+        contentsButton:SetPoint("RIGHT", bookFindButton, "LEFT", -3, 0)
         titleArea:ClearAllPoints()
         titleArea:SetPoint("LEFT", pinButton, "RIGHT", 8, 0)
-        titleArea:SetPoint("RIGHT", bookFindButton, "LEFT", -8, 0)
+        titleArea:SetPoint("RIGHT", contentsButton:IsShown() and contentsButton or bookFindButton,
+            "LEFT", -8, 0)
         titleArea:Show()
     end
 
     frame:SetScript("OnSizeChanged", function()
         PRUI.RefreshClassicSurface(frame)
         ParchmentReader:RefreshBookFindControls()
+        ParchmentReader:RefreshContentsControls()
         if frame.bookmarkPopover:IsShown() then
             for _, row in ipairs(frame.bookmarkPopover.rows) do
                 if row.renaming then
@@ -4621,6 +4911,7 @@ function ParchmentReader:CreateReaderFrame()
         else
             frame:StopMovingOrSizing()
         end
+        ParchmentReader:EndContentsNavigation(true)
         ParchmentReader:SyncReadingPosition()
         ParchmentReader:SaveReaderPosition()
         ParchmentReader:StopReaderScrollAnimation()
@@ -4635,6 +4926,7 @@ function ParchmentReader:CreateReaderFrame()
         ParchmentReader:RefreshCollectionSelector()
         ParchmentReader:RefreshBookList()
         ParchmentReader:RefreshBookmarkControls()
+        ParchmentReader:RefreshContentsControls()
         frame.readerBackgroundTransparent = nil
         ParchmentReader:RefreshReaderTransparency()
     end)
@@ -4655,6 +4947,7 @@ function ParchmentReader:CreateReaderFrame()
     self:RefreshCollectionSelector()
     self:RefreshBookList()
     self:RefreshBookmarkControls()
+    self:RefreshContentsControls()
     self:ApplySidebarState(ParchmentReaderDB.sidebarCollapsed)
     self:RefreshReaderTransparency()
     self:RefreshReaderKeyboardFocusVisual()

@@ -56,6 +56,29 @@ local function CountUTF8Characters(text)
     return count
 end
 
+
+
+local function FindHeadingTitle(text, lineStart, lineEnd)
+    local separator = text:byte(lineStart + 2)
+    if text:byte(lineStart) ~= 35 or text:byte(lineStart + 1) ~= 35
+        or (separator ~= 32 and separator ~= 9)
+    then
+        return nil
+    end
+    local titleStart, titleEnd = lineStart + 3, lineEnd - 1
+    while titleStart <= titleEnd do
+        local byte = text:byte(titleStart)
+        if byte ~= 32 and byte ~= 9 then break end
+        titleStart = titleStart + 1
+    end
+    while titleEnd >= titleStart do
+        local byte = text:byte(titleEnd)
+        if byte ~= 32 and byte ~= 9 then break end
+        titleEnd = titleEnd - 1
+    end
+    if titleStart <= titleEnd then return titleStart, titleEnd end
+end
+
 local function ReflowLongWrappedLines(text)
     local output = {}
     local lineStart = 1
@@ -73,6 +96,9 @@ local function ReflowLongWrappedLines(text)
         if nextCharacter ~= ""
             and nextCharacter ~= "\n"
             and CountUTF8Characters(line) >= SOFT_WRAP_MIN_CHARACTERS
+            and not FindHeadingTitle(text, lineStart, lineEnd)
+            and not FindHeadingTitle(text, lineEnd + 1,
+                text:find("\n", lineEnd + 1, true) or (#text + 1))
         then
 
             output[#output + 1] = " "
@@ -108,6 +134,39 @@ function ParchmentReader:GetBookLayoutText(bookKey)
     return self:NormalizeLayoutText(
         book and book.content,
         self:GetBookLineBreakMode(bookKey))
+end
+
+
+
+
+function ParchmentReader:GetBookContents(bookKey)
+    local book = bookKey and self.books and self.books[bookKey]
+    if not book then return {} end
+
+    local source = type(book.content) == "string" and book.content or ""
+    if book._readingContentsSource == source and book._readingContents then
+        return book._readingContents
+    end
+
+    local text = self:NormalizeLayoutText(source, "preserve")
+    local entries = {}
+    local lineStart = 1
+    while lineStart <= #text do
+        local lineEnd = text:find("\n", lineStart, true) or (#text + 1)
+        local titleStart, titleEnd = FindHeadingTitle(text, lineStart, lineEnd)
+        if titleStart then
+            entries[#entries + 1] = {
+                title = text:sub(titleStart, titleEnd), offset = lineStart - 1,
+                titleOffset = titleStart - 1, titleEndOffset = titleEnd,
+                endOffset = math.min(#text, lineEnd),
+            }
+        end
+        lineStart = lineEnd + 1
+    end
+
+    book._readingContentsSource = source
+    book._readingContents = entries
+    return entries
 end
 
 function ParchmentReader:SnapReadingOffset(content, offset)
