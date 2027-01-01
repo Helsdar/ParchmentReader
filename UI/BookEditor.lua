@@ -4,6 +4,26 @@
 local L = ParchmentReader.L
 
 
+
+local editorBodyFont
+local function GetEditorBodyFont()
+    if not editorBodyFont then
+        editorBodyFont = CreateFont("ParchmentReaderEditorBodyFont")
+        editorBodyFont:CopyFontObject(ChatFontNormal)
+        editorBodyFont:SetFontHeight(14)
+        editorBodyFont:SetShadowColor(0, 0, 0, 0)
+        editorBodyFont:SetShadowOffset(0, 0)
+    end
+    return editorBodyFont
+end
+
+local function CaptureFormattingHelpFocus(editor)
+    for _, input in ipairs({editor.titleInput, editor.contentInput}) do
+        if input:HasFocus() then return {input = input} end
+    end
+end
+
+
 local function FormatTimeAgo(timestamp)
     local delta = math.max(0, time() - timestamp)
     if delta < 60 then
@@ -144,6 +164,171 @@ local function BuildCollectionPickerItems()
     return items
 end
 
+
+local function CreateFormattingHelp(editor)
+    local Theme, PRUI = ParchmentReader.Theme, ParchmentReader.PRUI
+    local help = PRUI.Window(editor, {
+        name = "ParchmentReaderFormattingHelpFrame",
+        title = L["Formatting Help"],
+        glassBackgroundAlpha = 0.98,
+    })
+    local function FitScreen()
+        help:SetSize(math.max(240, math.min(500, UIParent:GetWidth() - 32)),
+            math.max(180, math.min(450, UIParent:GetHeight() - 32)))
+    end
+    FitScreen()
+    help:SetPoint("CENTER", editor, "CENTER")
+    help:SetToplevel(true)
+    help:EnableMouse(true)
+    PRUI.SetAddonFrameLayer(help, PRUI.ADDON_FRAME_LEVELS.MODAL)
+    ParchmentReader:RegisterEscapeClose("ParchmentReaderFormattingHelpFrame")
+
+    local surface = PRUI.Panel(help, {color = Theme:Get("bg", "surface")})
+    surface:SetPoint("TOPLEFT", help, "TOPLEFT", 16, -46)
+    surface:SetPoint("BOTTOMRIGHT", help, "BOTTOMRIGHT", -16, 48)
+    local scroll = CreateFrame("ScrollFrame", nil, surface, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", surface, "TOPLEFT", 10, -10)
+    scroll:SetPoint("BOTTOMRIGHT", surface, "BOTTOMRIGHT", -26, 10)
+    PRUI.StyleScrollFrame(scroll)
+    local child = CreateFrame("Frame", nil, scroll)
+    child:SetSize(1, 1)
+    scroll:SetScrollChild(child)
+    help.scroll, help.scrollChild, help.sections = scroll, child, {}
+
+    local sections = {
+        {body = L["FORMAT_INTRO"]},
+        {title = L["FORMAT_HEADINGS_TITLE"], body = L["FORMAT_HEADINGS_BODY"],
+            example = L["FORMAT_HEADINGS_EXAMPLE"]},
+        {title = L["FORMAT_LINKS_TITLE"], body = string.format(L["FORMAT_LINKS_BODY"],
+            L["Return"], L["Stay here"]), example = L["FORMAT_LINKS_EXAMPLE"]},
+        {title = L["FORMAT_LISTS_TITLE"], body = L["FORMAT_LISTS_BODY"],
+            example = L["FORMAT_LISTS_EXAMPLE"]},
+        {title = L["FORMAT_QUOTES_TITLE"], body = L["FORMAT_QUOTES_BODY"],
+            example = L["FORMAT_QUOTES_EXAMPLE"]},
+        {title = L["FORMAT_EMPHASIS_TITLE"], body = L["FORMAT_EMPHASIS_BODY"],
+            example = L["FORMAT_EMPHASIS_EXAMPLE"]},
+        {title = L["Keep Line Breaks"], body = string.format(L["FORMAT_BREAKS_BODY"],
+            L["Keep Line Breaks"]), example = L["FORMAT_BREAKS_EXAMPLE"]},
+        {title = L["FORMAT_TROUBLE_TITLE"], body = L["FORMAT_TROUBLE_BODY"]},
+    }
+    local function Text(text, heading)
+        local label = child:CreateFontString(nil, "OVERLAY",
+            heading and "GameFontNormal" or "GameFontHighlightSmall")
+        label:SetText(text)
+        label:SetJustifyH("LEFT")
+        label:SetJustifyV("TOP")
+        label:SetWordWrap(true)
+        label:SetNonSpaceWrap(true)
+        label:SetSpacing(2)
+        PRUI.SetFontStringColor(label, heading and Theme:Get("accent", "gold")
+            or Theme:Get("text", "secondary"))
+        return label
+    end
+    for _, section in ipairs(sections) do
+        local row = {body = Text(section.body)}
+        if section.title then row.title = Text(section.title, true) end
+        if section.example then
+            row.exampleSurface = PRUI.Panel(child, {color = Theme:Get("bg", "control")})
+            row.example = row.exampleSurface:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row.example:SetText(section.example)
+            row.example:SetJustifyH("LEFT")
+            row.example:SetJustifyV("TOP")
+            row.example:SetWordWrap(true)
+            row.example:SetNonSpaceWrap(true)
+            row.example:SetSpacing(2)
+            PRUI.SetFontStringColor(row.example, Theme:Get("text", "primary"))
+        end
+        help.sections[#help.sections + 1] = row
+    end
+    local function Layout()
+        local width = math.max(1, scroll:GetWidth())
+        child:SetWidth(width)
+        local y = 0
+        local function Place(label)
+            label:ClearAllPoints()
+            label:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+            label:SetWidth(width)
+            y = y + label:GetStringHeight() + 6
+        end
+        for _, row in ipairs(help.sections) do
+            if row.title then Place(row.title) end
+            Place(row.body)
+            if row.example then
+                local panel = row.exampleSurface
+                panel:ClearAllPoints()
+                panel:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+                panel:SetWidth(width)
+                row.example:ClearAllPoints()
+                row.example:SetPoint("TOPLEFT", panel, "TOPLEFT", 9, -7)
+                row.example:SetWidth(math.max(1, width - 18))
+                local height = row.example:GetStringHeight() + 14
+                height = height + ParchmentReader.FormattedText:Preview(panel,
+                    row.example:GetText(), L["FORMAT_HEADINGS_EXAMPLE"], width - 18, height - 7)
+                panel:SetHeight(height)
+                y = y + height + 6
+            end
+            y = y + 14
+        end
+        child:SetHeight(math.max(1, y - 14))
+        scroll:UpdateScrollChildRect()
+    end
+    function help:RefreshFormattingPreview()
+        if self:IsShown() then Layout() end
+    end
+    scroll:HookScript("OnSizeChanged", Layout)
+    help:HookScript("OnShow", function()
+
+
+        local pending = editor.formattingHelpOpeningFocus
+        editor.formattingHelpOpeningFocus = nil
+        help.focusReturn = CaptureFormattingHelpFocus(editor)
+            or (pending and (not pending.expires or pending.expires >= GetTime()) and pending or nil)
+        local focused = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+        if focused and focused ~= editor.titleInput and focused ~= editor.contentInput then
+            help.focusReturn = nil
+        end
+        help:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        FitScreen()
+        Layout()
+    end)
+    help:HookScript("OnEvent", function(_, event)
+        if event == "GLOBAL_MOUSE_DOWN" and not help:IsMouseOver()
+            and not editor.formattingButton:IsMouseOver() then
+
+
+            help.focusReturn = nil
+        end
+    end)
+    help:HookScript("OnHide", function()
+        help:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        local pending = help.focusReturn
+        if not pending then return end
+
+        C_Timer.After(0, function()
+            if help.focusReturn ~= pending then return end
+            help.focusReturn = nil
+            if not help:IsShown() and editor:IsShown() and pending.input:IsEnabled()
+                and GetCurrentKeyBoardFocus and not GetCurrentKeyBoardFocus() then
+                pending.input:SetFocus()
+            end
+        end)
+    end)
+    local close = PRUI.Button(help, L["Close"], {width = 104, height = 26})
+    close:SetPoint("BOTTOMRIGHT", help, "BOTTOMRIGHT", -16, 12)
+    close:SetScript("OnClick", function() help:Hide() end)
+    help.dismissButton = close
+    help:Hide()
+    return help
+end
+
+local function DismissFormattingHelp(frame)
+    if frame.formattingHelp and frame.formattingHelp:IsShown() then
+        frame.formattingHelp:Hide()
+        return true
+    end
+    return false
+end
+
 function ParchmentReader:CreateBookEditorFrame()
     local Theme = self.Theme
     local PRUI = self.PRUI
@@ -209,9 +394,49 @@ function ParchmentReader:CreateBookEditorFrame()
         ParchmentReader:ToggleKeyboardHelp()
     end)
     frame.helpButton = helpButton
+    local formattingButton = PRUI.Button(frame.topbar, L["Formatting Help"], {
+        width = 156, height = 24, fontObject = "GameFontNormalSmall",
+    })
+    formattingButton:SetWidth(math.max(156,
+        (formattingButton.label:GetStringWidth() or 0) + 20))
+    formattingButton:SetPoint("RIGHT", helpButton, "LEFT", -6, 0)
+    formattingButton:HookScript("OnMouseDown", function()
+
+
+
+        if not (frame.formattingHelp and frame.formattingHelp:IsShown()) then
+            local pending = CaptureFormattingHelpFocus(frame) or frame.formattingHelpOpeningFocus
+            if pending and (not pending.expires or pending.expires >= GetTime()) then
+                pending.expires = nil
+                frame.formattingHelpOpeningFocus = pending
+            else
+                frame.formattingHelpOpeningFocus = nil
+            end
+        end
+    end)
+    formattingButton:HookScript("OnMouseUp", function()
+        local pending = frame.formattingHelpOpeningFocus
+        C_Timer.After(0, function()
+
+
+            if frame.formattingHelpOpeningFocus == pending then
+                frame.formattingHelpOpeningFocus = nil
+            end
+        end)
+    end)
+    formattingButton:SetScript("OnClick", function()
+        if DismissFormattingHelp(frame) then
+            frame.formattingHelpOpeningFocus = nil
+            return
+        end
+        frame.formattingHelp = frame.formattingHelp or CreateFormattingHelp(frame)
+        frame.formattingHelp:Show()
+        frame.formattingHelp:Raise()
+    end)
+    frame.formattingButton = formattingButton
     frame.title:ClearAllPoints()
     frame.title:SetPoint("LEFT", frame.topbar, "LEFT", 12, 0)
-    frame.title:SetPoint("RIGHT", helpButton, "LEFT", -8, 0)
+    frame.title:SetPoint("RIGHT", formattingButton, "LEFT", -8, 0)
 
 
     local titleLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -225,7 +450,7 @@ function ParchmentReader:CreateBookEditorFrame()
     titleSurface:SetHeight(28)
     titleInput:SetMaxLetters(100)
     titleInput:SetScript("OnEscapePressed", function(input)
-        input:ClearFocus()
+        if not DismissFormattingHelp(frame) then input:ClearFocus() end
     end)
     titleInput:HookScript("OnTextChanged", function()
         RefreshEditorDirtyState(frame)
@@ -286,7 +511,7 @@ function ParchmentReader:CreateBookEditorFrame()
     local editBox = CreateFrame("EditBox", nil, scrollFrame)
     editBox:SetMultiLine(true)
     editBox:SetAllPoints(scrollFrame)
-    editBox:SetFontObject("GameFontNormal")
+    editBox:SetFontObject(GetEditorBodyFont())
     PRUI.SetFontStringColor(editBox, Theme:Get("text", "primary"))
     editBox:SetAutoFocus(false)
     editBox:EnableMouse(true)
@@ -302,7 +527,7 @@ function ParchmentReader:CreateBookEditorFrame()
     editBox.pruiContainer = contentSurface
 
     editBox:SetScript("OnEscapePressed", function(input)
-        input:ClearFocus()
+        if not DismissFormattingHelp(frame) then input:ClearFocus() end
     end)
     editBox:SetScript("OnEditFocusGained", function()
         if not editBox.pruiInvalid then
@@ -338,6 +563,20 @@ function ParchmentReader:CreateBookEditorFrame()
     scrollFrame:SetScrollChild(editBox)
     editBox:SetFrameLevel(scrollFrame:GetFrameLevel() + 1)
     frame.contentInput = editBox
+    for _, input in ipairs({titleInput, editBox}) do
+        input:HookScript("OnEditFocusLost", function(lostInput)
+
+
+
+            if frame:IsShown() and formattingButton:IsMouseOver()
+                and not (frame.formattingHelp and frame.formattingHelp:IsShown()) then
+                local pending = frame.formattingHelpOpeningFocus
+                if not pending or pending.input ~= lostInput or pending.expires then
+                    frame.formattingHelpOpeningFocus = {input = lostInput, expires = GetTime() + 0.5}
+                end
+            end
+        end)
+    end
 
     local function FocusContentInput()
         if editBox:IsEnabled() then
@@ -366,6 +605,9 @@ function ParchmentReader:CreateBookEditorFrame()
         end
     end)
     frame:HookScript("OnHide", function()
+        frame.formattingHelpOpeningFocus = nil
+        if frame.formattingHelp then frame.formattingHelp.focusReturn = nil end
+        DismissFormattingHelp(frame)
         titleInput:ClearFocus()
         editBox:ClearFocus()
         if frame.isDirty then
@@ -373,7 +615,17 @@ function ParchmentReader:CreateBookEditorFrame()
             ShowDiscardConfirmation(frame)
         end
     end)
-    PRUI.BindEditorFocusRelease(frame, {titleInput, editBox}, collectionPicker.popover)
+
+
+    local relatedRegions = {
+        IsShown = function() return true end,
+        IsMouseOver = function()
+            local help = frame.formattingHelp
+            return collectionPicker.popover:IsShown() and collectionPicker.popover:IsMouseOver()
+                or help and help:IsShown() and help:IsMouseOver()
+        end,
+    }
+    PRUI.BindEditorFocusRelease(frame, {titleInput, editBox}, relatedRegions)
 
 
     local saveBtn = PRUI.Button(frame, L["Save Book"], {width = 132, height = 26})

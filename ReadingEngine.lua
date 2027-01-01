@@ -244,7 +244,7 @@ local function FindChunkEnd(content, startOffset, limit)
     return chunkEnd
 end
 
-local function SplitIntoChunks(content, headings)
+local function SplitIntoChunks(content, headings, lines, frame, descriptor)
     local chunks = {}
     local startOffset = 0
     local function AppendBody(endOffset, beforeHeading)
@@ -277,7 +277,22 @@ local function SplitIntoChunks(content, headings)
         end
     end
 
+    local measure, formattedLineHeight
+    if #lines > 0 then
+        measure, formattedLineHeight = ParchmentReader.FormattedText:Measurer(frame, descriptor)
+    end
+    local lineIndex = 1
+    local function AppendFormattedBefore(limit)
+        while lines[lineIndex] and lines[lineIndex].offset < limit do
+            local line = lines[lineIndex]
+            AppendBody(line.offset, true)
+            ParchmentReader.FormattedText:AppendRows(chunks, content, line, descriptor, measure)
+            startOffset = line.endOffset
+            lineIndex = lineIndex + 1
+        end
+    end
     for _, heading in ipairs(headings) do
+        AppendFormattedBefore(heading.offset)
         AppendBody(heading.offset, true)
         while startOffset < heading.endOffset do
             local displayStart = math.max(startOffset, heading.titleOffset)
@@ -296,9 +311,10 @@ local function SplitIntoChunks(content, headings)
             startOffset = chunkEnd
         end
     end
+    AppendFormattedBefore(#content)
     AppendBody(#content, false)
 
-    return chunks
+    return chunks, formattedLineHeight
 end
 
 local function GetChunkDisplayText(chunk, localOffset)
@@ -317,6 +333,7 @@ local function ConfigureReaderText(fontString)
 end
 
 local function HideTextPool(frame)
+    if frame.formatPool then ParchmentReader.FormattedText:Reset(frame) end
     for _, fontString in ipairs(frame.readerTextPool) do
         fontString:Hide()
         fontString:SetText("")
@@ -455,7 +472,8 @@ local function BuildChunkLayout(
     end
 
     local headings = ParchmentReader:GetBookContents(ParchmentReader.currentBook)
-    local chunks = SplitIntoChunks(content, headings)
+    local lines = ParchmentReader:GetBookFormatting(ParchmentReader.currentBook)
+    local chunks, formattedLineHeight = SplitIntoChunks(content, headings, lines, frame, descriptor)
     local lineHeight = math.max(1, MeasureTextHeight(frame, "Ag"))
 
 
@@ -464,11 +482,14 @@ local function BuildChunkLayout(
     local hasTextRows = false
 
     for index, chunk in ipairs(chunks) do
-        local displayText = GetChunkDisplayText(chunk)
+        local displayText = not chunk.parts and GetChunkDisplayText(chunk)
+        if chunk.quote and chunks[index + 1] and chunks[index + 1].quote then
+            chunk.quoteGap = spacing
+        end
         local blankGapOnly = chunk.blankRowsBeforeHeading and displayText == ""
         if hasTextRows and not blankGapOnly then top = top + spacing end
         chunk.top = top
-        chunk.height = blankGapOnly and 0
+        chunk.height = chunk.parts and math.max(lineHeight, formattedLineHeight or 0) or blankGapOnly and 0
             or math.max(lineHeight, MeasureTextHeight(frame, displayText))
         chunk.bottom = chunk.top + chunk.height
         top = chunk.bottom + (chunk.blankRowsBeforeHeading or 0) * (lineHeight + spacing)
@@ -558,6 +579,7 @@ local function OffsetToScroll(frame, layout, offset)
     local chunk = layout.chunks[chunkIndex]
     local safeOffset = ParchmentReader:SnapReadingOffset(layout.content, offset)
     local localOffset = Clamp(safeOffset - chunk.startOffset, 0, #chunk.text)
+    if chunk.parts then return ScrollForRow(layout, chunkIndex, chunk.top) end
     local prefixHeight = MeasurePrefixHeight(frame, chunk, localOffset)
     local lineTop = math.max(0, prefixHeight - layout.lineHeight)
     return ScrollForRow(layout, chunkIndex, chunk.top + lineTop)
@@ -571,7 +593,7 @@ local function ScrollToOffset(frame, layout, scrollOffset)
     local chunkIndex = FindChunkForY(layout, contentY)
     local chunk = layout.chunks[chunkIndex]
     local localY = Clamp(contentY - chunk.top, 0, chunk.height)
-    if chunk.isHeading and localY < layout.lineHeight then
+    if chunk.parts or (chunk.isHeading and localY < layout.lineHeight) then
 
 
         return chunk.displayStartOffset
@@ -614,19 +636,21 @@ local function ScrollToOffset(frame, layout, scrollOffset)
     return chunk.startOffset + candidate
 end
 
-local function HighlightActiveSearchMatch(layout, chunk)
-    local text = GetChunkDisplayText(chunk)
-    local displayStart = chunk.displayStartOffset or chunk.startOffset
-    local displayEnd = chunk.displayEndOffset or chunk.endOffset
+local function ActiveSearchMatch(layout)
     local navigation = ParchmentReader.readerSearchNavigation
     if not navigation
         or navigation.bookKey ~= layout.bookKey
         or navigation.content ~= layout.content
     then
-        return text
+        return nil
     end
+    return navigation.matches[navigation.activeIndex]
+end
 
-    local match = navigation.matches[navigation.activeIndex]
+local function HighlightActiveSearchMatch(chunk, match)
+    local text = GetChunkDisplayText(chunk)
+    local displayStart = chunk.displayStartOffset or chunk.startOffset
+    local displayEnd = chunk.displayEndOffset or chunk.endOffset
     if match and chunk.isHeading
         and match.startOffset >= chunk.headingOffset
         and match.startOffset < chunk.headingTitleOffset
@@ -713,24 +737,25 @@ function ParchmentReader:RenderVisibleReaderChunks(scrollOffset)
         return
     end
 
+    if frame.formatPool then self.FormattedText:Reset(frame) end
+    local match = ActiveSearchMatch(layout)
     local poolIndex = 1
     for chunkIndex = firstChunkIndex, lastChunkIndex do
         local chunk = layout.chunks[chunkIndex]
         local fontString = frame.readerTextPool[poolIndex]
-        fontString:ClearAllPoints()
-        fontString:SetPoint(
-            "TOPLEFT",
-            frame.contentChild,
-            "TOPLEFT",
-            8,
-            -(CONTENT_PADDING_TOP + chunk.top))
-        local text = HighlightActiveSearchMatch(layout, chunk)
-        fontString:SetText(text)
-        RenderHeadingWeight(frame, fontString, chunk, text)
-        fontString.chunkIndex = chunkIndex
-        fontString:Show()
-
-        poolIndex = poolIndex + 1
+        local y = CONTENT_PADDING_TOP + chunk.top
+        if chunk.parts then
+            self.FormattedText:Render(frame, layout, chunk, 8, y, match)
+        else
+            fontString:ClearAllPoints()
+            fontString:SetPoint("TOPLEFT", frame.contentChild, "TOPLEFT", 8, -y)
+            local text = HighlightActiveSearchMatch(chunk, match)
+            fontString:SetText(text)
+            RenderHeadingWeight(frame, fontString, chunk, text)
+            fontString.chunkIndex = chunkIndex
+            fontString:Show()
+            poolIndex = poolIndex + 1
+        end
     end
 
     for index = poolIndex, #frame.readerTextPool do
@@ -871,10 +896,14 @@ function ParchmentReader:GetReaderBookmarkAnchor()
         local chunk = layout.chunks[chunkIndex]
         local chunkTop = CONTENT_PADDING_TOP + chunk.top - scrollOffset
         if chunkTop >= viewportHeight then break end
+        if chunk.parts and chunkTop >= -0.05 then
+            if chunkTop + chunk.height > viewportHeight + 0.05 then return nil end
+            return chunk.displayStartOffset, math.max(0, chunkTop), chunk.height
+        end
 
 
 
-        local prefixEnd = FindFirstPrefixAtHeight(
+        local prefixEnd = not chunk.parts and FindFirstPrefixAtHeight(
             frame, chunk, math.max(0, -chunkTop) + layout.lineHeight)
         local searchAt = prefixEnd
             and self:SnapReadingOffset(chunk.text, prefixEnd - 1) + 1
@@ -915,7 +944,7 @@ function ParchmentReader:ScrollReaderToBookmarkOffset(offset)
     local characterStart = chunk.text:find("%S",
         math.max(displayStart, safeOffset - chunk.startOffset) + 1)
     local targetScroll = OffsetToScroll(frame, layout, safeOffset)
-    if characterStart then
+    if characterStart and not chunk.parts then
         local _, prefixHeight = MeasureBookmarkCharacterRow(frame, layout, chunk, characterStart)
         local rowTop = chunk.top + math.max(0, prefixHeight - layout.lineHeight)
         targetScroll = ScrollForRow(layout, chunkIndex, rowTop)

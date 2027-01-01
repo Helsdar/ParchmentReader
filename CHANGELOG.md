@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.10.0 - 2027-01-01
+
+- Open **Formatting Help** in Add Book or Edit Book for examples and live previews in all six languages. Close help to continue typing in the same field.
+- Use `**bold**` and `*italic*` for emphasis. Start a line with `- ` for a list item or `> ` for a quote. Try `- Bring **healing potions**`. Italics use the bundled Droid Serif Italic font.
+- Type `[[Plan]]` to link to a unique `## Plan` heading in the same book. Click the link to preview the section, then choose **Return** or **Stay here**. Names must match exactly. Missing or duplicate targets stay plain text.
+- **Find in this book** can match a phrase across formatting markers. The editor now keeps a consistent font weight when you mix Cyrillic and Latin.
+
+Plain text still works. Existing books may display recognized markers as formatting. The editor keeps the original text, and updating preserves your books, collections, bookmarks, reading progress, settings and unsaved drafts. No reset is required.
+
 ## 2.9.0 - 2026-12-27
 
 - Added **Contents** in Normal and Compact for books with section headings. Start a heading at the left edge with two hashes and a space, such as `## Before the pull`. The reader displays **Before the pull** in bold and adds it to the Contents list; the editor keeps the original text.

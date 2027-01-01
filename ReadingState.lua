@@ -79,8 +79,203 @@ local function FindHeadingTitle(text, lineStart, lineEnd)
     if titleStart <= titleEnd then return titleStart, titleEnd end
 end
 
+
+
+local function IsWordByte(byte)
+    return byte and (byte >= 128 or byte >= 48 and byte <= 57
+        or byte >= 65 and byte <= 90 or byte >= 97 and byte <= 122 or byte == 95)
+end
+
+local function IsSpaceByte(byte)
+    return byte == 32 or byte == 9 or byte == 13
+end
+
+local UTF8_FORMAT_PUNCTUATION = {
+    ["«"] = true, ["»"] = true, ["“"] = true, ["”"] = true,
+    ["‘"] = true, ["’"] = true, ["—"] = true, ["–"] = true,
+    ["…"] = true, ["。"] = true, ["，"] = true, ["："] = true,
+    ["；"] = true, ["！"] = true, ["？"] = true, ["（"] = true,
+    ["）"] = true, ["「"] = true, ["」"] = true,
+}
+
+local function IsWordBefore(text, index, first)
+    if index < first then return false end
+    local byte = text:byte(index)
+    if not byte or byte < 128 then return IsWordByte(byte) end
+    local start = index
+    while start > first and text:byte(start) >= 128 and text:byte(start) < 192 do
+        start = start - 1
+    end
+    return not UTF8_FORMAT_PUNCTUATION[text:sub(start, index)]
+end
+
+local function IsWordAfter(text, index, last)
+    if index > last then return false end
+    local byte = text:byte(index)
+    if not byte or byte < 128 then return IsWordByte(byte) end
+    local finish = index
+    while finish < last and text:byte(finish + 1) >= 128 and text:byte(finish + 1) < 192 do
+        finish = finish + 1
+    end
+    return not UTF8_FORMAT_PUNCTUATION[text:sub(index, finish)]
+end
+
+local function ParseLineSpans(text, first, last, targets)
+    local line = text:sub(first, last)
+    local hasStars = line:find("*", 1, true) ~= nil
+    local hasLinks = line:find("[[", 1, true) ~= nil
+    local hasMarkers = hasStars or hasLinks or line:find("]]", 1, true) ~= nil
+    if not hasStars and not hasLinks then return {}, hasMarkers end
+    local regions, linkStart, nested, depth = {}, nil, false, 0
+    local index = first
+    while hasLinks and index < last do
+        local pair = text:sub(index, index + 1)
+        if pair == "[[" then
+            if linkStart then
+                nested, depth = true, depth + 1
+            else
+                linkStart, nested, depth = index, false, 1
+            end
+            index = index + 2
+        elseif pair == "]]" and linkStart then
+            depth = depth - 1
+            if depth == 0 then
+                local target = not nested and text:byte(linkStart - 1) ~= 91
+                    and text:byte(index + 2) ~= 93
+                    and targets[text:sub(linkStart + 2, index - 1)]
+                regions[#regions + 1] = {
+                    kind = "link", startOffset = linkStart - 1, endOffset = index + 1,
+                    displayStartOffset = linkStart + 1, displayEndOffset = index - 1,
+                    targetIndex = target or nil,
+                }
+                linkStart = nil
+            end
+            index = index + 2
+        else
+            index = index + 1
+        end
+    end
+    if linkStart then
+        regions[#regions + 1] = {startOffset = linkStart - 1, endOffset = last}
+    end
+
+    local spans, pending, regionIndex = {}, nil, 1
+    index = first
+    while index <= last do
+        local region = regions[regionIndex]
+        if region and index == region.startOffset + 1 then
+            if pending then
+                pending.invalid = true
+            elseif region.targetIndex then
+                spans[#spans + 1] = region
+            end
+            index = region.endOffset + 1
+            regionIndex = regionIndex + 1
+        elseif text:byte(index) == 42 then
+            local runStart = index
+            repeat index = index + 1 until index > last or text:byte(index) ~= 42
+            local length = index - runStart
+            local before = runStart > first and text:byte(runStart - 1) or nil
+            local after = index <= last and text:byte(index) or nil
+            local canOpen = length <= 2 and after and not IsSpaceByte(after)
+                and not IsWordBefore(text, runStart - 1, first) and before ~= 47 and before ~= 92
+                and after ~= 46 and after ~= 47 and after ~= 92
+            local canClose = length <= 2 and before and not IsSpaceByte(before)
+                and not IsWordAfter(text, index, last) and after ~= 47 and after ~= 92
+            if pending then
+                if length == pending.length and canClose then
+                    if not pending.invalid then
+                        spans[#spans + 1] = {
+                            kind = length == 2 and "bold" or "italic",
+                            startOffset = pending.start - 1, endOffset = index - 1,
+                            displayStartOffset = pending.start + length - 1,
+                            displayEndOffset = runStart - 1,
+                        }
+                    end
+                    pending = nil
+                else
+                    pending.invalid = true
+                end
+            elseif canOpen then
+                pending = {start = runStart, length = length}
+            end
+        else
+            index = index + 1
+        end
+    end
+    return spans, hasMarkers
+end
+
+local function ParseFormatting(text)
+    if not text:find("*", 1, true) and not text:find("[[", 1, true)
+        and not text:find("]]", 1, true) and not text:find("##", 1, true)
+        and not text:find("- ", 1, true) and not text:find("> ", 1, true)
+    then
+        return {}, {}, {}
+    end
+    local headings, targets = {}, {}
+    local lineStart = 1
+    while lineStart <= #text do
+        local lineEnd = text:find("\n", lineStart, true) or (#text + 1)
+        local titleStart, titleEnd = FindHeadingTitle(text, lineStart, lineEnd)
+        if titleStart then
+            local title = text:sub(titleStart, titleEnd)
+            headings[#headings + 1] = {
+                title = title, offset = lineStart - 1,
+                titleOffset = titleStart - 1, titleEndOffset = titleEnd,
+                endOffset = math.min(#text, lineEnd),
+            }
+
+            if targets[title] == nil then targets[title] = #headings else targets[title] = false end
+        end
+        lineStart = lineEnd + 1
+    end
+
+    local lines, protected, headingIndex = {}, {}, 1
+    lineStart = 1
+    while lineStart <= #text do
+        local lineEnd = text:find("\n", lineStart, true) or (#text + 1)
+        local first, last = lineStart, lineEnd - 1
+        local marker = text:byte(first)
+        local blockPrefix = (marker == 45 or marker == 62) and text:byte(first + 1) == 32
+
+
+        if blockPrefix or marker == 35 and text:byte(first + 1) == 35
+            and (text:byte(first + 2) == 32 or text:byte(first + 2) == 9)
+        then protected[first] = true end
+        local heading = headings[headingIndex]
+        if heading and heading.offset == first - 1 then
+            headingIndex = headingIndex + 1
+            protected[first] = true
+        else
+            local displayFirst, kind = first, "prose"
+            if blockPrefix and text:sub(first + 2, last):find("%S")
+            then
+                kind = marker == 45 and "list" or "quote"
+                displayFirst = first + 2
+            end
+            local spans, hasMarkers = ParseLineSpans(text, displayFirst, last, targets)
+            if hasMarkers or kind ~= "prose" then protected[first] = true end
+            if kind ~= "prose" or #spans > 0 then
+                lines[#lines + 1] = {
+                    offset = first - 1, endOffset = math.min(#text, last + 1), kind = kind,
+                    displayStartOffset = displayFirst - 1, displayEndOffset = last, spans = spans,
+                }
+            end
+        end
+        lineStart = lineEnd + 1
+    end
+    return lines, headings, protected
+end
+
+
+function ParchmentReader:ParseBookFormatting(text)
+    return ParseFormatting(type(text) == "string" and text or "")
+end
+
 local function ReflowLongWrappedLines(text)
     local output = {}
+    local _, _, protected = ParseFormatting(text)
     local lineStart = 1
 
     while true do
@@ -96,9 +291,8 @@ local function ReflowLongWrappedLines(text)
         if nextCharacter ~= ""
             and nextCharacter ~= "\n"
             and CountUTF8Characters(line) >= SOFT_WRAP_MIN_CHARACTERS
-            and not FindHeadingTitle(text, lineStart, lineEnd)
-            and not FindHeadingTitle(text, lineEnd + 1,
-                text:find("\n", lineEnd + 1, true) or (#text + 1))
+            and not protected[lineStart]
+            and not protected[lineEnd + 1]
         then
 
             output[#output + 1] = " "
@@ -139,34 +333,74 @@ end
 
 
 
-function ParchmentReader:GetBookContents(bookKey)
+local function GetBookParsedFormatting(self, bookKey)
     local book = bookKey and self.books and self.books[bookKey]
-    if not book then return {} end
-
+    if not book then return {}, {} end
     local source = type(book.content) == "string" and book.content or ""
-    if book._readingContentsSource == source and book._readingContents then
-        return book._readingContents
+    if book._readingContentsSource ~= source or not book._readingFormatting then
+        local text = self:NormalizeLayoutText(source, "preserve")
+        book._readingFormatting, book._readingContents = ParseFormatting(text)
+        book._readingContentsSource = source
     end
+    return book._readingFormatting, book._readingContents
+end
 
-    local text = self:NormalizeLayoutText(source, "preserve")
-    local entries = {}
-    local lineStart = 1
-    while lineStart <= #text do
-        local lineEnd = text:find("\n", lineStart, true) or (#text + 1)
-        local titleStart, titleEnd = FindHeadingTitle(text, lineStart, lineEnd)
-        if titleStart then
-            entries[#entries + 1] = {
-                title = text:sub(titleStart, titleEnd), offset = lineStart - 1,
-                titleOffset = titleStart - 1, titleEndOffset = titleEnd,
-                endOffset = math.min(#text, lineEnd),
-            }
+function ParchmentReader:GetBookContents(bookKey)
+    local _, headings = GetBookParsedFormatting(self, bookKey)
+    return headings
+end
+
+function ParchmentReader:GetBookFormatting(bookKey)
+    return (GetBookParsedFormatting(self, bookKey))
+end
+
+
+
+function ParchmentReader:GetVisibleBookText(text)
+    text = type(text) == "string" and text or ""
+    local layout = self.readerLayoutMetrics
+    if layout and layout.content == text and layout.visibleText then
+        return layout.visibleText, layout.visibleSegments
+    end
+    local lines, headings = ParseFormatting(text)
+    local output, segments, cursor, outputOffset = {}, {}, 0, 0
+    local function Copy(first, last)
+        if last <= first then return end
+        output[#output + 1] = text:sub(first + 1, last)
+        segments[#segments + 1] = {
+            startOffset = first, endOffset = last,
+            displayStartOffset = outputOffset, displayEndOffset = outputOffset + last - first,
+        }
+        outputOffset = outputOffset + last - first
+    end
+    local function Hide(first, last)
+        Copy(cursor, first)
+        cursor = last
+    end
+    local lineIndex, headingIndex = 1, 1
+    while lineIndex <= #lines or headingIndex <= #headings do
+        local line, heading = lines[lineIndex], headings[headingIndex]
+        if heading and (not line or heading.offset < line.offset) then
+            Hide(heading.offset, heading.titleOffset)
+
+            Hide(heading.titleEndOffset, heading.endOffset -
+                (text:byte(heading.endOffset) == 10 and 1 or 0))
+            headingIndex = headingIndex + 1
+        else
+            Hide(line.offset, line.displayStartOffset)
+            for _, span in ipairs(line.spans) do
+                Hide(span.startOffset, span.displayStartOffset)
+                Hide(span.displayEndOffset, span.endOffset)
+            end
+            lineIndex = lineIndex + 1
         end
-        lineStart = lineEnd + 1
     end
-
-    book._readingContentsSource = source
-    book._readingContents = entries
-    return entries
+    Copy(cursor, #text)
+    local visible = table.concat(output)
+    if layout and layout.content == text then
+        layout.visibleText, layout.visibleSegments = visible, segments
+    end
+    return visible, segments
 end
 
 function ParchmentReader:SnapReadingOffset(content, offset)
@@ -562,6 +796,21 @@ end
 function ParchmentReader:GetBookmarkExcerpt(content, bookmark, characterLimit, indicateContinuation)
     local offset = self:ResolveBookmarkOffset(content, bookmark)
     if offset == nil then return "" end
+
+
+
+    local visible, segments = self:GetVisibleBookText(content)
+    if visible ~= content then
+        local low, high = 1, #segments + 1
+        while low < high do
+            local mid = math.floor((low + high) / 2)
+            if segments[mid].endOffset <= offset then low = mid + 1 else high = mid end
+        end
+        local segment = segments[low]
+        offset = segment and segment.displayStartOffset + math.max(0, offset - segment.startOffset)
+            or #visible
+        content = visible
+    end
 
 
     local limit = Clamp(math.floor(tonumber(characterLimit)
