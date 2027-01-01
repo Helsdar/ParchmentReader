@@ -153,6 +153,8 @@ jobs:
               ParchmentReader/Assets/ClassicLeatherBC1.blp \
               ParchmentReader/Assets/ClassicPaperBC1.blp \
               ParchmentReader/Assets/ClassicTrim.tga \
+              ParchmentReader/Assets/ReaderItalic.ttf \
+              ParchmentReader/Assets/ReaderItalic-LICENSE.txt \
               ParchmentReader/Assets/WarmParchmentBC1.blp \
               ParchmentReader/Assets/LibraryBook.tga \
               ParchmentReader/Assets/FavoriteOutline.tga \

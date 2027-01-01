@@ -83,7 +83,7 @@ local function FoldSearchUnit(unit)
     return SEARCH_CASE_FOLD[unit] or string.lower(unit)
 end
 
-function ParchmentReader:GetContentPhraseMatches(content, phrase)
+local function FindSourcePhraseMatches(self, content, phrase)
     local source = SearchString(content)
     local normalizedPhrase = self:GetSearchPhrase(phrase)
     if source == "" or normalizedPhrase == "" then return {} end
@@ -163,6 +163,43 @@ function ParchmentReader:GetContentPhraseMatches(content, phrase)
     return mappedMatches
 end
 
+function ParchmentReader:GetContentPhraseMatches(content, phrase)
+    local source = SearchString(content)
+    local matches = FindSourcePhraseMatches(self, source, phrase)
+    if not self.GetVisibleBookText then return matches end
+    local visible, segments = self:GetVisibleBookText(source)
+    if visible == source then return matches end
+    local visibleMatches = FindSourcePhraseMatches(self, visible, phrase)
+    local startIndex, endIndex = 1, 1
+    for _, match in ipairs(visibleMatches) do
+        while segments[startIndex]
+            and segments[startIndex].displayEndOffset <= match.startOffset
+        do startIndex = startIndex + 1 end
+        while segments[endIndex]
+            and segments[endIndex].displayEndOffset < match.endOffset
+        do endIndex = endIndex + 1 end
+        local first, last = segments[startIndex], segments[endIndex]
+        if first and last then
+            matches[#matches + 1] = {
+                startOffset = first.startOffset + match.startOffset - first.displayStartOffset,
+                endOffset = last.startOffset + match.endOffset - last.displayStartOffset,
+            }
+        end
+    end
+    table.sort(matches, function(left, right)
+        if left.startOffset == right.startOffset then return left.endOffset < right.endOffset end
+        return left.startOffset < right.startOffset
+    end)
+    local unique = {}
+    for _, match in ipairs(matches) do
+        local previous = unique[#unique]
+        if not previous or previous.startOffset ~= match.startOffset
+            or previous.endOffset ~= match.endOffset
+        then unique[#unique + 1] = match end
+    end
+    return unique
+end
+
 local function BookSearchValues(bookData)
     if type(bookData) ~= "table" then
         return "", "", ""
@@ -215,8 +252,19 @@ end
 
 local function EnsureNormalizedContent(entry)
     if entry.normalizedContent == nil then
-        entry.normalizedContent =
-            ParchmentReader:GetSearchPhrase(entry.sourceContent)
+        local source = entry.sourceContent
+        local visible = source
+        if ParchmentReader.GetVisibleBookText then
+
+            local normalized = source:find("\r", 1, true)
+                and ParchmentReader:NormalizeLayoutText(source, "preserve") or source
+            visible = ParchmentReader:GetVisibleBookText(normalized)
+        end
+        entry.normalizedContent = ParchmentReader:GetSearchPhrase(visible)
+        if visible ~= source then
+            local original = ParchmentReader:GetSearchPhrase(source)
+            if original ~= entry.normalizedContent then entry.normalizedSourceContent = original end
+        end
     end
     return entry.normalizedContent
 end
@@ -257,6 +305,8 @@ function ParchmentReader:BookMatchesSearch(
     if normalizedPhrase == "" then return false end
     local normalizedContent = EnsureNormalizedContent(entry)
     return string.find(normalizedContent, normalizedPhrase, 1, true) ~= nil
+        or entry.normalizedSourceContent ~= nil
+            and string.find(entry.normalizedSourceContent, normalizedPhrase, 1, true) ~= nil
 end
 
 function ParchmentReader:GetSearchIndexDiagnostics()
@@ -274,6 +324,7 @@ function ParchmentReader:GetSearchIndexDiagnostics()
             diagnostics.contentEntries = diagnostics.contentEntries + 1
             diagnostics.normalizedContentBytes =
                 diagnostics.normalizedContentBytes + #entry.normalizedContent
+                    + #(entry.normalizedSourceContent or "")
         end
     end
     return diagnostics

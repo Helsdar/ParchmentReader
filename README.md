@@ -7,6 +7,9 @@ resizable window.
 ## Features
 
 - Create, edit, and organize saved books and notes.
+- Add bold, italic, lists, quotes, and links to headings in the same book.
+- Open **Formatting Help** in Add Book or Edit Book for localized examples
+  and reader previews. Plain text works too.
 - Rename books while keeping their bookmarks and reading positions.
 - Recover deleted saved books and notes for 30 days through a quiet Trash window
   in Settings > General > Maintenance.
@@ -99,9 +102,9 @@ client checks for this bounded change were waived by the owner.
 
 ## Downloads
 
-**Parchment Reader 2.9.0** adds **Contents** for
-marked section headings, with **Return** and **Stay here** controls for browsing
-without losing your place. Reading settings now retain exact window sizes.
+**Parchment Reader 2.10.0** adds book formatting and **Formatting Help** in
+the editor. Use bold, italic, lists, quotes, and links to sections in the same
+book while keeping the original text editable.
 
 One download covers all supported clients, including WoW Forever. Updating
 preserves your books, collections, bookmarks, reading progress, settings,
@@ -182,6 +185,54 @@ manifest.
 - Hallow's End is retired in this update. Seasonal controls return when a future
   release offers an event; your saved preference and ordinary theme are retained.
   Availability is supplied by the addon release; it does not follow the calendar.
+
+## Book formatting
+
+Open **Formatting Help** in Add Book or Edit Book to see what to type and how
+it looks in the reader, in your chosen interface language. Closing help returns
+input to the title or body field you were using. Save the book to read the
+formatted result in Normal or Compact. The editor keeps the original markers.
+
+```text
+## Before the pull
+
+- Bring **healing potions** and food.
+- Review [[Interrupt order]] before starting.
+
+> The scout whispers, *Wait for my signal.*
+
+## Interrupt order
+
+Call the next player by name.
+```
+
+Start a heading with `## `, a list item with `- `, or a quote with `> ` at the
+left edge of its line. Each prefix needs a space and nonempty text. Put each
+item on its own line and repeat `> ` for every quoted line. Wrapped items align
+under their first word. Headings appear in Contents and use their own style.
+Inline markers inside heading titles stay visible.
+
+Use `**bold**` and `*italic*` in prose, list items and quotes. Keep both ends on
+the same line, with no spaces just inside the markers, and apply them to whole
+words or phrases. Regular and bold text use your selected reader font. Italic
+text uses bundled **Droid Serif Italic** at the chosen reader size.
+
+A link such as `[[Interrupt order]]` targets a heading in the same book. Copy
+the heading exactly, including capitals and spaces, without `## `. The heading
+name must be unique. Click an underlined link to preview that section, then use
+**Return** for your original passage or **Stay here** to keep the new position.
+Missing or duplicate targets remain literal text.
+
+Keep list items at one level and use one inline style at a time. Links work
+only within the current book.
+Unsupported or incomplete syntax stays visible. Find can match visible phrases
+across formatting markers, such as `bring healing potions`.
+
+Blank lines separate paragraphs. Ordinary prose keeps its existing paragraph
+flow. For poems or notes where every line ending matters, enable **Keep Line
+Breaks** in the book menu. Headings, list items and quotes already keep their
+separate lines. Plain text needs no markers. Existing books are not rewritten,
+but any recognized markers already in them now display as formatting.
 
 ## Commands
 
@@ -271,6 +322,15 @@ Version 2.9.0 adds Contents and keeps exact window sizes. It preserves books,
 collections, bookmarks, reading progress, settings, and unsaved editor drafts.
 Heading markers remain in editable source. No saved-data reset is required.
 
+Version 2.10.0 adds book formatting and editor help. It preserves books,
+collections, bookmarks, reading progress, settings, and unsaved editor drafts.
+Original text stays editable, including formatting markers. No saved-data reset
+is required.
+
 ## License
 
 Copyright © 2026 Helsdar. All rights reserved. See [LICENSE](LICENSE).
+
+The bundled `Assets/ReaderItalic.ttf` is an unmodified copy of **Droid Serif
+Italic**, copyright © 2007 Google Corporation, licensed under the Apache
+License, Version 2.0. See [the font license](Assets/ReaderItalic-LICENSE.txt).

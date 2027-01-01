@@ -1477,6 +1477,10 @@ end
 
 
 function ParchmentReader:UpdateFont()
+
+    local editor = ParchmentReaderEditorFrame
+    local help = editor and editor.formattingHelp
+    if help then help:RefreshFormattingPreview() end
     local frame = ParchmentReaderFrame
     if not frame or not frame.readerMeasureText then return end
 
